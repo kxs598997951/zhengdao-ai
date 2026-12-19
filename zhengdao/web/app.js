@@ -137,5 +137,5 @@ $('go').onclick=()=>work('正在处理照片…',async()=>{
  $('download').href=resultURL;$('download').download='正道的光_'+mode+'.'+fmt;$('download').hidden=false;$('toggle').hidden=false;
  show(true);state('已生成 '+$('result').naturalWidth+' × '+$('result').naturalHeight+' px。'+(fmt==='jpg'?'JPG 导出有损；像素保护请选 PNG。':'PNG 未编辑区域保持原图解码像素。'));
 });
-fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
+fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD 1.5': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
 modeState();controls();

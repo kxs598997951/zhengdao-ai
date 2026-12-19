@@ -8,7 +8,7 @@ if [ "${1:-}" = "--full" ]; then FULL=1; shift; fi
 [ -x .venv/bin/python ] || "$PYTHON" -m venv .venv
 if [ "$FULL" -eq 1 ]; then
   if [ "$(uname -s)" = Linux ] && ! .venv/bin/python -c 'import torch' >/dev/null 2>&1; then
-    .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6,<3'
+    .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.8,<3'
   fi
   .venv/bin/python -m pip install -r requirements-full.txt
   .venv/bin/python scripts/prepare-full.py

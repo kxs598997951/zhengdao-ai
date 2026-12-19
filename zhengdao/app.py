@@ -121,10 +121,11 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             GATE.release()
 
-    def vision_plan(self,frame,prompt):
+    def vision_plan(self,frame,prompt,mode=None):
         if isinstance(self.server.diffusion,LocalDiffusion):
             self.server.diffusion.release()
-        inferred=self.server.vision.describe(frame,prompt)
+        v=self.server.vision
+        inferred=v.describe(frame,prompt,requested_mode=mode) if isinstance(v,ManagedVision) else v.describe(frame,prompt)
         return inferred if isinstance(inferred,dict) else decode_plan(inferred)
 
     def dispatch(self,req):
@@ -133,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             if req.get("use_vision") is True:
                 if not self.server.vision:
                     raise ValueError("未配置本地图像理解服务。")
-                plan.update(self.vision_plan(load_image(b64(req["image"])),plan["prompt"]))
+                plan.update(self.vision_plan(load_image(b64(req["image"])),plan["prompt"],plan["mode"]))
             return self.data(plan)
         frame=load_image(b64(req["image"]))
         h,w=frame.rgb.shape[:2]
@@ -162,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         elif mode in {"fill","outpaint"} and re.search(r"[\u3400-\u9fff]",prompt) and self.server.vision:
             # Visual translation for diffusion, never changes mask, dimensions, or operation.
             ask=("请只为"+("生成式扩图" if mode=="outpaint" else "生成式填充")+"编写英文提示。用户原话："+prompt)
-            vis=self.vision_plan(frame,ask)
+            vis=self.vision_plan(frame,ask,mode)
             if vis.get("model_mode")==mode and vis.get("generation_prompt"):
                 prompt=vis["generation_prompt"]
             elif isinstance(self.server.diffusion,LocalDiffusion) and not self.server.comfy:

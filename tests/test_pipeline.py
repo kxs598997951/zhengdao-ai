@@ -18,6 +18,7 @@ from PIL import Image
 from zhengdao.app import Handler, ROOT, Server, config, main
 from zhengdao.core import Frame, compose, encode, interpret, load_image, perform, png, select_box
 from zhengdao.engines import Comfy, Lama, Vision, endpoint, render_graph
+from zhengdao.local_engines import decode_plan
 
 
 def scene(w=400,h=260):
@@ -85,6 +86,15 @@ class Core(unittest.TestCase):
             self.assertEqual(main(run),0)
             self.assertEqual(main(run),1)
             self.unchanged(self.img,load_image(output.read_bytes()).rgb,self.mask)
+
+    def test_vision_plan_is_data_only(self):
+        good=decode_plan('{"description":"古塔与湖面","operation":"fill","generation_prompt":"thin white cloud"}')
+        self.assertEqual(good["model_mode"],"fill")
+        self.assertEqual(good["generation_prompt"],"thin white cloud")
+        bad=decode_plan('{"description":"结果","operation":"run_code","generation_prompt":"ignored"}')
+        self.assertIsNone(bad["model_mode"])
+        self.assertEqual(bad["generation_prompt"],"")
+        self.assertIsNone(decode_plan("只返回中文说明")["model_mode"])
 
     @unittest.skipUnless(os.environ.get("ZD_TEST_LAMA"),"需提供真实 LaMa 权重")
     def test_real_lama(self):

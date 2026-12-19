@@ -1,0 +1,13 @@
+{
+  "generation": {
+    "checkpoint": "SDXL_INPAINT_SINGLE_FILE.safetensors",
+    "max_side": 1024,
+    "steps": 24,
+    "cfg": 5.0,
+    "timeout_s": 240,
+    "default_prompt": "natural photograph, seamless continuation of the surrounding scene, consistent lighting and perspective",
+    "negative": "text, watermark, extreme saturation, obvious seam",
+    "loras": []
+  },
+  "vision": {"model":"qwen3-vl:2b"}
+}

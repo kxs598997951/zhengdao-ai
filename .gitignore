@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# 正道的光 AI：本地模型、配置和输出不得纳入提交
+.venv/
+models/
+outputs/
+config.local.json
+*.onnx
+*.safetensors
+*.ckpt

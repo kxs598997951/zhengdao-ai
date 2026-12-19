@@ -1,0 +1,81 @@
+"""Offline SDXL inpainting. All non-editable pixels are restored by the caller."""
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from .hardware import recover_oom
+
+XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
+            "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
+            "unet/diffusion_pytorch_model.fp16.safetensors", "vae/diffusion_pytorch_model.fp16.safetensors",
+            "text_encoder/config.json", "text_encoder_2/config.json", "unet/config.json", "vae/config.json",
+            "tokenizer/vocab.json", "tokenizer/merges.txt", "tokenizer/tokenizer_config.json",
+            "tokenizer_2/vocab.json", "tokenizer_2/merges.txt", "tokenizer_2/tokenizer_config.json")
+VISION_FILES = ("Qwen3VL-8B-Instruct-Q4_K_M.gguf", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf")
+
+
+def model_inputs(rgb, mask):
+    h, w = mask.shape
+    scale = min(1344/max(w, h), 1024/math.sqrt(w*h))
+    nw, nh = max(1, round(w*scale)), max(1, round(h*scale))
+    pw, ph = (max(640, math.ceil(n/64)*64) for n in (nw, nh))
+    x, y = (pw-nw)//2, (ph-nh)//2
+    image = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+    m = cv2.resize(mask.astype(np.float32), (nw, nh),
+                   interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_NEAREST) > 0
+    if not m.any():
+        raise ValueError("选区过小，请检查遮罩。")
+    image = cv2.copyMakeBorder(image, y, ph-nh-y, x, pw-nw-x, cv2.BORDER_REFLECT_101)
+    m = cv2.copyMakeBorder(m.astype(np.uint8)*255, y, ph-nh-y, x, pw-nw-x, cv2.BORDER_REPLICATE)
+    return Image.fromarray(image), Image.fromarray(m), (x, y, x+nw, y+nh)
+
+
+class XL:
+    def __init__(self, path, adapter=None):
+        self.path = Path(path)
+        self.adapter = adapter
+        self.policies = []
+
+    def generate(self, rgb, mask, prompt, negative, seed):
+        image, matte, crop = model_inputs(rgb, mask)
+        self.policies = []
+
+        def sample(policy):
+            import torch
+            from diffusers import StableDiffusionXLInpaintPipeline
+            self.policies.append(policy)
+            pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
+                str(self.path), variant="fp16", torch_dtype=torch.float16,
+                local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
+            if pipe.unet.config.in_channels != 9:
+                raise ValueError("需要 SDXL 9 通道专用修补模型。")
+            if self.adapter:
+                pipe.load_lora_weights(str(self.adapter), local_files_only=True, use_safetensors=True,
+                                       weight_name="pytorch_lora_weights.safetensors")
+            pipe.enable_vae_tiling()
+            pipe.enable_vae_slicing()
+            if policy == "model":
+                pipe.enable_model_cpu_offload()
+            elif policy == "sequential":
+                pipe.enable_sequential_cpu_offload()
+            else:
+                pipe.to("mps")
+            pipe.set_progress_bar_config(disable=True)
+            try:
+                with torch.inference_mode():
+                    result = pipe(image=image, mask_image=matte, height=image.height, width=image.width,
+                                  prompt=prompt, negative_prompt=negative, strength=0.99,
+                                  num_inference_steps=36, guidance_scale=5.5,
+                                  generator=torch.Generator(device="cpu").manual_seed(seed),
+                                  output_type="np").images[0]
+                if not np.isfinite(result).all() or result.shape != (image.height, image.width, 3):
+                    raise ValueError("生成结果无效，请检查显卡精度支持。")
+                out = Image.fromarray(np.rint(result.clip(0, 1)*255).astype(np.uint8)).crop(crop)
+                return np.asarray(out.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.LANCZOS))
+            finally:
+                pipe.maybe_free_model_hooks()
+
+        return recover_oom(sample)

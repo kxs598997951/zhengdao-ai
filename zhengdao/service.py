@@ -1,0 +1,74 @@
+"""Dedicated local quality mode. No use of configured external endpoints."""
+import sys
+from pathlib import Path
+
+from .core import encode, load_image, load_mask
+from .hardware import probe, schedule
+from .local_engines import ManagedVision
+from .personal import Personal
+from .quality import Editor
+from .xl import XL, XL_FILES, VISION_FILES
+
+
+class Studio:
+    def __init__(self, models, data_dir, adapter=None):
+        self.personal = Personal(data_dir)
+        models = Path(models)
+        binary = models/"runtime"/("llama-server.exe" if sys.platform == "win32" else "llama-server")
+        gen = models/"sdxl"
+        vision = [models/"qwen8"/name for name in VISION_FILES]
+        self.editor = None
+        self.adapter = adapter
+        if adapter and not (Path(adapter)/"pytorch_lora_weights.safetensors").is_file():
+            raise ValueError("未找到指定的 LoRA 适配器。")
+        if all(x.is_file() for x in [binary, *vision, *(gen/name for name in XL_FILES)]):
+            self.editor = Editor(ManagedVision(binary, *vision), XL(gen, adapter))
+
+    def status(self):
+        state = {"ready": False, "lora": bool(self.adapter)}
+        if not self.editor:
+            return dict(state, message="未安装高质量模型。Windows 使用 -Quality，Mac 使用 --quality。")
+        try:
+            resources = probe()
+            state["hardware"] = resources.status()
+            state.update(policy=schedule(resources), ready=True)
+        except (ImportError, ValueError, RuntimeError, OSError) as exc:
+            state["message"] = str(exc)
+        return state
+
+    def handle(self, handler, req, decode):
+        store, path = self.personal, handler.path
+        if path == "/api/reference":
+            count = store.add(load_image(decode(req["image"])))
+            return handler.data({"count": count})
+        if path == "/api/accept":
+            if req.get("consent") is not True:
+                raise ValueError("请先确认同意保存该样本。")
+            store.accept(req["ticket"])
+            return handler.data({"saved": True})
+        if path == "/api/render":
+            item = store.get(req["ticket"])
+            fmt = req.get("format", "png")
+            return handler.send(200, encode(item.result, fmt), "image/png" if fmt == "png" else "image/jpeg")
+        if not self.editor:
+            raise ValueError("未安装 Qwen3-VL 8B 和 SDXL 专用修补模型，请使用高质量模式准备。")
+        store.forget()
+        if handler.server.diffusion:
+            handler.server.diffusion.release()
+        if handler.server.lama:
+            handler.server.lama.release()
+        frame = load_image(decode(req["image"]))
+        mask = None
+        if req.get("padding") is None:
+            mask = load_mask(decode(req["mask"]), frame.rgb.shape[1::-1], resize=req.get("preview_mask") is True)
+        elif req.get("mask"):
+            raise ValueError("扩图与局部遮罩不能同时提交。")
+        status = self.status()
+        if not status["ready"]:
+            raise ValueError(status["message"])
+        ref = store.nearest(frame) if req.get("personal") is True else None
+        outcome = self.editor.run(frame, req["prompt"], mask, padding=req.get("padding"), reference=ref,
+                                  feather=req.get("feather", 0), match=req.get("match") is True)
+        outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter),
+                              model="SDXL inpainting 0.1", vision="Qwen3-VL-8B Q4_K_M")
+        return handler.data({"ticket": store.remember(outcome), "report": outcome.report})

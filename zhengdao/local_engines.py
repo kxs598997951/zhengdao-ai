@@ -159,19 +159,31 @@ class ManagedVision:
         if selected:
             system+=" 界面已经确认的操作为 "+selected+"，不得改变；只给该操作的提示。"
 
+        payload={"messages":[{"role":"system","content":system},
+                    {"role":"user","content":[{"type":"text","text":text},
+                                             {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+b64}}]}],
+                     "temperature":0.1,"max_tokens":384,"stream":False,
+                     "response_format":{"type":"json_schema","json_schema":{"name":"retouch_plan","strict":True,"schema":{
+                         "type":"object","required":["description","operation","generation_prompt"],"additionalProperties":False,
+                         "properties":{"description":{"type":"string"},"operation":{"type":"string","enum":operations},
+                                       "generation_prompt":{"type":"string"}}}}}}
+        return decode_plan(self.chat(payload))
+
+    def chat(self,payload,context=3072):
+        """Each request owns a short-lived, authenticated, CPU-only vision worker."""
         # Ask OS for a localhost port; worker is the only listener after handoff.
         with socket.socket() as acceptor:
             acceptor.bind(("127.0.0.1",0));port=acceptor.getsockname()[1]
         base=f"http://127.0.0.1:{port}"
         token=secrets.token_hex(24)
         args=[str(self.binary),"-m",str(self.model),"--mmproj",str(self.mmproj),"--host","127.0.0.1",
-              "--port",str(port),"-c","3072","-t",str(self.threads),"-ngl","0","--no-webui",
+              "--port",str(port),"-c",str(context),"-t",str(self.threads),"-ngl","0","--no-webui",
               "--parallel","1","--api-key",token]
         # Strips inherited proxy variables for the private worker and forces CPU baseline portability.
         env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
         child=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,cwd=self.binary.parent)
         try:
-            due=time.monotonic()+90
+            due=time.monotonic()+180
             while time.monotonic()<due:
                 if child.poll() is not None:
                     raise ValueError("本地看图引擎启动失败，请检查系统版本、模型或运行包。")
@@ -184,17 +196,8 @@ class ManagedVision:
                 time.sleep(.3)
             else:
                 raise ValueError("本地看图模型加载超时。")
-            payload={"messages":[{"role":"system","content":system},
-                    {"role":"user","content":[{"type":"text","text":text},
-                                             {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+b64}}]}],
-                     "temperature":0.1,"max_tokens":384,"stream":False,
-                     "response_format":{"type":"json_schema","json_schema":{"name":"retouch_plan","strict":True,"schema":{
-                         "type":"object","required":["description","operation","generation_prompt"],"additionalProperties":False,
-                         "properties":{"description":{"type":"string"},"operation":{"type":"string","enum":operations},
-                                       "generation_prompt":{"type":"string"}}}}}}
             # API key is per launch, never persisted or returned to the browser.
-            reply=self.complete(base,token,payload)
-            return decode_plan(reply)
+            return self.complete(base,token,payload)
         finally:
             child.terminate()
             try: child.wait(timeout=5)
@@ -208,7 +211,7 @@ class ManagedVision:
         req=Request(base+"/v1/chat/completions",data=json.dumps(payload).encode(),
                     headers={"Content-Type":"application/json","Authorization":"Bearer "+token})
         try:
-            with OPENER.open(req,timeout=180) as resp:
+            with OPENER.open(req,timeout=480) as resp:
                 return json.loads(resp.read(512_000))["choices"][0]["message"]["content"]
         except (OSError,KeyError,ValueError,IndexError) as exc:
             raise ValueError("本地看图模型未完成分析。") from exc

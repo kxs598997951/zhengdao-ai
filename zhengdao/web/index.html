@@ -15,6 +15,19 @@
 <label>内侧羽化（原图像素）<input id="feather" type="number" value="0" min="0" max="48"></label>
 <label class="tick"><input id="match" type="checkbox" checked> 生成区域参考周边色彩</label>
 <label>格式<select id="fmt"><option value="png">PNG（非编辑区像素不变）</option><option value="jpg">JPG（原尺寸，有损）</option></select></label>
+<div class="quality">
+<h2>高质量 · 看图、生成与复核</h2>
+<small id="qualityStatus">正在检查本机模型…</small>
+<small>涂选目标及其投影，写明去物或填充需求。扩图请先选择「生成式扩图」并设置边距。此按钮按指令选择去物或填充。</small>
+<label class="tick"><input id="personal" type="checkbox"> 参考个人照片的光影和色彩</label>
+<button type="button" id="agent" class="primary" disabled>高质量 AI 编辑</button>
+<small id="review" aria-live="polite"></small>
+<button type="button" id="accept" hidden>认可并保存为本地训练样本</button>
+<small id="consent" hidden>将保存原图、遮罩、结果 PNG、指令与复核记录。不会自动训练。</small>
+<details><summary>个人参考库（仅本机）</summary>
+<label>添加参考照片，保存最长边 768 像素的缩略图和特征<input id="references" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.tiff,.tif"></label>
+<small id="refCount"></small></details>
+</div>
 <button type="button" id="go" class="primary">应用编辑</button><a id="download" hidden download>下载结果</a><small id="engines"></small></section>
 </aside>
 <article><div class="bar"><strong id="view">原图</strong><button type="button" id="toggle" hidden>切换原图 / 结果</button></div>

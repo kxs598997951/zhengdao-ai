@@ -19,12 +19,14 @@ from PIL import Image
 
 from .core import Frame, encode, interpret, load_image, load_mask, perform, png, select_box
 from .engines import Comfy, Lama, Vision
+from .service import Studio
 from .local_engines import LocalDiffusion, ManagedVision, SD_SAFETENSORS, decode_plan
 
 ROOT=Path(__file__).resolve().parent.parent
 BUDGET=88_000_000
 WEB=Path(__file__).with_name("web")
 GATE=threading.BoundedSemaphore(1)
+QUALITY_ROUTES={"/api/quality","/api/reference","/api/accept","/api/render"}
 
 
 def config(path):
@@ -52,6 +54,7 @@ def file_arg(value):
 
 
 class Server(ThreadingHTTPServer):
+    studio=None
     daemon_threads=True
     allow_reuse_address=True
 
@@ -84,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
-            return self.data({"lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
+            return self.data({"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
         assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
         if self.path not in assets:
             return self.data({"error":"找不到页面。"},404)
@@ -97,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error":"请求不是来自本机工具页面。"},403)
         if self.headers.get_content_type()!="application/json":
             return self.data({"error":"请求格式无效。"},415)
-        if self.path not in {"/api/preview","/api/select","/api/edit","/api/interpret"}:
+        if self.path not in {"/api/preview","/api/select","/api/edit","/api/interpret",*QUALITY_ROUTES}:
             return self.data({"error":"找不到操作。"},404)
         try:
             n=int(self.headers.get("Content-Length",0))
@@ -129,6 +132,10 @@ class Handler(BaseHTTPRequestHandler):
         return inferred if isinstance(inferred,dict) else decode_plan(inferred)
 
     def dispatch(self,req):
+        if self.path in QUALITY_ROUTES:
+            if not self.server.studio:
+                raise ValueError("未配置高质量工作台。")
+            return self.server.studio.handle(self,req,b64)
         if self.path=="/api/interpret":
             plan=interpret(req.get("prompt",""))
             if req.get("use_vision") is True:
@@ -196,6 +203,8 @@ def main(argv=None):
     subs=parser.add_subparsers(dest="cmd",required=True)
     serve=subs.add_parser("serve",help="启动本地编辑器")
     serve.add_argument("--port",type=int,default=8765)
+    serve.add_argument("--personal-dir",type=Path,default=Path.home()/".zhengdao-ai",help="本地参考库和认可样本目录")
+    serve.add_argument("--adapter",type=Path,help="高质量模式专用的本地 SDXL LoRA 目录")
     serve.add_argument("--open",action="store_true")
     serve.add_argument("--ollama",help="显式指定本机或受信局域网 Ollama")
     edit=subs.add_parser("edit",help="接收外部编辑器导出的原图和蒙版")
@@ -217,6 +226,7 @@ def main(argv=None):
             if not 1024<=args.port<=65535:
                 raise ValueError("端口须在 1024–65535 之间。")
             with Server(("127.0.0.1",args.port),Handler) as server:
+                server.studio=Studio(args.models,args.personal_dir,args.adapter)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V0.1：{url}",flush=True)

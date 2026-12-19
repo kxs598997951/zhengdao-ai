@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const overlay=$('overlay'), pen=overlay.getContext('2d');
 const mask=document.createElement('canvas'), ink=mask.getContext('2d');
 let source=null, width=0,height=0, tool='brush', start=null,last=null, pick=null, place=null, undo=[],resultURL='',previewURL='',busy=false, engines={}, prepared=null;
+let ticket=null;
 const modes={remove:'快速修补',lama:'LaMa 智能物体消除',clone:'仿制图章',fill:'生成式填充',outpaint:'生成式扩图','extend-edge':'边缘延展'};
 const toolIds=['brush','erase','box','sample','place'];
 const state=s=>{$('status').textContent=s;};
@@ -17,6 +18,10 @@ function controls(){
  const live=!!source&&!busy&&!$('stage').hidden;
  for(const id of [...toolIds,'back','clear','radius'])$(id).disabled=!live;
  $('source').disabled=busy;
+ $('agent').disabled=busy||!source||!engines.quality?.ready;
+ $('references').disabled=busy;
+ $('accept').disabled=busy||!ticket||$('result').hidden;
+ for(const id of ['mode','personal','prompt','fmt','feather','match','l','t','r','b'])$(id).disabled=busy;
  $('go').disabled=busy||!source;
  $('interpret').disabled=busy;
  $('vision').disabled=busy||!source||!engines.vision;
@@ -43,7 +48,11 @@ function draw(rect=null){
 function modeState(){const mode=$('mode').value;$('padding').hidden=!['outpaint','extend-edge'].includes(mode);}
 function setTool(id){tool=id;for(const option of toolIds)$(option).classList.toggle('active',option===id);}
 function show(isResult){$('result').hidden=!isResult;$('stage').hidden=isResult||!source;$('view').textContent=isResult?'编辑结果':'原图';controls();}
+function resetReview(){
+ ticket=null;$('review').textContent='';$('accept').hidden=true;$('consent').hidden=true;
+}
 function forgetResult(){
+ resetReview();
  if(resultURL)URL.revokeObjectURL(resultURL);resultURL='';$('result').removeAttribute('src');$('download').hidden=true;$('toggle').hidden=true;
 }
 async function sliceImage(blob,img){
@@ -132,10 +141,52 @@ $('go').onclick=()=>work('正在处理照片…',async()=>{
   generation_prompt:prepared&&prepared.mode===mode&&prepared.prompt===$('prompt').value?prepared.text:'',
   feather:Number($('feather').value), match:$('match').checked, padding:['l','t','r','b'].map(id=>Number($(id).value)),
   ...(expand?{}:{mask:await blob64(await maskBlob()),preview_mask:true})});
+ await displayResult(r,mode,fmt);
+ resetReview();
+});
+async function displayResult(r,mode,fmt){
  const next=await sliceImage(await r.blob(),$('result'));
  if(resultURL)URL.revokeObjectURL(resultURL);resultURL=next;
  $('download').href=resultURL;$('download').download='正道的光_'+mode+'.'+fmt;$('download').hidden=false;$('toggle').hidden=false;
  show(true);state('已生成 '+$('result').naturalWidth+' × '+$('result').naturalHeight+' px。'+(fmt==='jpg'?'JPG 导出有损；像素保护请选 PNG。':'PNG 未编辑区域保持原图解码像素。'));
+}
+$('references').onchange=()=>work('正在建立本机参考库…',async()=>{
+ const files=[...$('references').files];$('references').value='';
+ for(const file of files){
+  if(file.size>62_000_000)throw Error('参考照片超出 62 MB。');
+  const r=await request('/api/reference',{image:await blob64(file)});
+  $('refCount').textContent='本机已存 '+(await r.json()).count+' 张参考缩略图。';
+ }
+ state('已添加参考照片。勾选个人参考后，规划模型将查看色彩与质感最接近的一张。');
 });
-fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD 1.5': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
+$('agent').onclick=()=>work('正在本机看图、生成并复核，最多生成两次。请保持页面打开。',async()=>{
+ const expand=$('mode').value==='outpaint', fmt=$('fmt').value;
+ if(!expand&&!hasMask())throw Error('先涂出目标及其投影。扩图请选择生成式扩图。');
+ if(!$('prompt').value.trim())throw Error('请输入中文修图指令。');
+ forgetResult();show(false);
+ const r=await request('/api/quality',{image:source,prompt:$('prompt').value,personal:$('personal').checked,
+  feather:Number($('feather').value),match:$('match').checked,
+  ...(expand?{padding:['l','t','r','b'].map(id=>Number($(id).value))}:{mask:await blob64(await maskBlob()),preview_mask:true})});
+ const data=await r.json(), rep=data.report;
+ const image=await request('/api/render',{ticket:data.ticket,format:fmt});
+ await displayResult(image,'SDXL',fmt);
+ ticket=data.ticket;
+ const summary=rep.passed?'模型复核通过，请目视确认。':'复核未通过，当前显示评分较高的候选。请检查选区和指令。';
+ $('review').className=rep.passed?'passed':'failed';
+ $('review').textContent=[summary,rep.plan.scene,'保留：'+rep.plan.protect,'阴影：'+rep.plan.shadow,
+  ...rep.attempts.map((a,i)=>(i===rep.selected?'已选 ':'')+'第 '+(i+1)+' 次 '+a.judge.score+' 分 · '+a.judge.reason+' ('+a.offload.join(' → ')+')')].join('\n');
+ state(summary+' '+$('status').textContent);
+ $('accept').hidden=false;$('consent').hidden=false;
+});
+$('accept').onclick=()=>work('正在本机保存已认可样本…',async()=>{
+ await request('/api/accept',{ticket,consent:true});
+ ticket=null;$('accept').hidden=true;$('consent').hidden=true;
+ state('已将原图、结果、遮罩和复核记录保存到本机 accepted 目录。');
+});
+function showQuality(q){
+ const h=q?.hardware;
+ const device=h?[h.name,'可用内存 '+h.free_ram+'/'+h.total_ram+' GiB',h.free_vram==null?'':'空闲显存 '+h.free_vram+'/'+h.total_vram+' GiB'].filter(Boolean).join(' · ')+'。':'';
+ $('qualityStatus').textContent=device+(q?.ready?'Qwen3-VL 8B + SDXL'+(q.lora?' + LoRA':'')+' · '+q.policy:q?.message||'高质量模式不可用。');
+}
+fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;showQuality(v.quality);$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD 1.5': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
 modeState();controls();

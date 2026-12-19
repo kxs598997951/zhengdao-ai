@@ -68,6 +68,10 @@ class Lama:
         self.weights=Path(weights).resolve(strict=True); self._session=None
         self.lock=threading.Lock()
 
+    def release(self):
+        with self.lock:
+            self._session=None
+
     def generate(self,rgb,mask,prompt=""):
         try:
             import onnxruntime as ort

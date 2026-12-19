@@ -104,19 +104,24 @@ def install_runtime(models,offline=False):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--models",type=Path,default=ROOT/"models")
+    ap.add_argument("--quality",action="store_true",help="额外安装 SDXL 和 Qwen3-VL 8B")
     ap.add_argument("--offline",action="store_true",help="只校验已有文件和已缓存的运行包")
     a=ap.parse_args()
     models=a.models.resolve();models.mkdir(parents=True,exist_ok=True)
     if sys.version_info<(3,12):
         raise ValueError("完整模式需要 Python 3.12 或更新版本。")
     weights=json.loads((ROOT/"models.lock.json").read_text())
+    if a.quality:
+        weights.extend(json.loads((ROOT/"quality.lock.json").read_text()))
     def work(row):
         group,repo,rev,name,size,sha=row
         download(models/group/name,f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true",size,sha,a.offline)
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=1 if a.quality else 3) as pool:
         list(pool.map(work,weights))
     install_runtime(models,a.offline)
     (models/".full-ready").write_text(RELEASE+"\n")
+    if a.quality:
+        (models/".quality-ready").write_text(RELEASE+"\n")
     print("完整模式资源已校验。")
 
 if __name__=="__main__":

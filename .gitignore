@@ -231,3 +231,4 @@ config.local.json
 *.onnx
 *.safetensors
 *.ckpt
+.cache-work/

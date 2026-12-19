@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const overlay=$('overlay'), pen=overlay.getContext('2d');
 const mask=document.createElement('canvas'), ink=mask.getContext('2d');
-let source=null, width=0,height=0, tool='brush', start=null,last=null, pick=null, place=null, undo=[],resultURL='',previewURL='',busy=false, engines={};
+let source=null, width=0,height=0, tool='brush', start=null,last=null, pick=null, place=null, undo=[],resultURL='',previewURL='',busy=false, engines={}, prepared=null;
 const modes={remove:'快速修补',lama:'LaMa 智能物体消除',clone:'仿制图章',fill:'生成式填充',outpaint:'生成式扩图','extend-edge':'边缘延展'};
 const toolIds=['brush','erase','box','sample','place'];
 const state=s=>{$('status').textContent=s;};
@@ -63,7 +63,7 @@ $('source').onchange=()=>work('正在读取原图…',async()=>{
  const r=await request('/api/preview',{image:next});
  const newURL=await sliceImage(await r.blob(),$('preview'));
  if(previewURL)URL.revokeObjectURL(previewURL);previewURL=newURL;
- source=next;width=Number(r.headers.get('X-Image-Width'));height=Number(r.headers.get('X-Image-Height'));
+ source=next;prepared=null;$('description').textContent='';width=Number(r.headers.get('X-Image-Width'));height=Number(r.headers.get('X-Image-Height'));
  forgetResult(); undo=[];pick=null;place=null;
  overlay.width=mask.width=$('preview').naturalWidth;overlay.height=mask.height=$('preview').naturalHeight;
  $('placeholder').hidden=true;$('size').textContent=width+' × '+height+' px';
@@ -112,8 +112,10 @@ $('toggle').onclick=()=>show($('result').hidden);
 function parsePrompt(use_vision){
  return work('正在理解指令…',async()=>{
   const r=await request('/api/interpret',{prompt:$('prompt').value,use_vision,...(use_vision?{image:source}:{})});const p=await r.json();
-  $('description').textContent=(p.mode?'建议：'+modes[p.mode]+'。':'没有识别到单一操作。')+' 遮罩仍由你确认。'+(p.description?'\n'+p.description:'');
-  if(p.mode){$('mode').value=p.mode;modeState();}
+  const mode=p.mode||p.model_mode;
+  prepared=use_vision&&p.generation_prompt?{prompt:$('prompt').value,mode:p.model_mode,text:p.generation_prompt}:null;
+  $('description').textContent=(mode?'建议：'+modes[mode]+'。':'没有识别到单一操作。')+' 遮罩仍由你确认。'+(p.description?'\n'+p.description:'');
+  if(mode){$('mode').value=mode;modeState();}
   state('不会自动执行或改变选区。');
  });
 }
@@ -122,11 +124,12 @@ $('go').onclick=()=>work('正在处理照片…',async()=>{
  const mode=$('mode').value, expand=['outpaint','extend-edge'].includes(mode);
  if(!expand&&!hasMask())throw Error('请先涂选要编辑的区域。');
  if(mode==='lama'&&!engines.lama)throw Error('未启动 LaMa。可选快速修补，或按部署说明加载模型。');
- if((mode==='fill'||mode==='outpaint')&&!engines.comfy)throw Error('未连接 ComfyUI。请先按部署说明启动。');
+ if((mode==='fill'||mode==='outpaint')&&!engines.generation)throw Error('完整生成模型尚未安装。用完整模式启动一次即可，不必切换界面。');
  if(mode==='clone'&&(!pick||!place))throw Error('需要取样点和落点。');
  const offset=pick&&place?raw(pick).map((v,i)=>v-raw(place)[i]):null;
  const fmt=$('fmt').value;
  const r=await request('/api/edit',{image:source,mode,offset,format:fmt,prompt:$('prompt').value,
+  generation_prompt:prepared&&prepared.mode===mode&&prepared.prompt===$('prompt').value?prepared.text:'',
   feather:Number($('feather').value), match:$('match').checked, padding:['l','t','r','b'].map(id=>Number($(id).value)),
   ...(expand?{}:{mask:await blob64(await maskBlob()),preview_mask:true})});
  const next=await sliceImage(await r.blob(),$('result'));
@@ -134,5 +137,5 @@ $('go').onclick=()=>work('正在处理照片…',async()=>{
  $('download').href=resultURL;$('download').download='正道的光_'+mode+'.'+fmt;$('download').hidden=false;$('toggle').hidden=false;
  show(true);state('已生成 '+$('result').naturalWidth+' × '+$('result').naturalHeight+' px。'+(fmt==='jpg'?'JPG 导出有损；像素保护请选 PNG。':'PNG 未编辑区域保持原图解码像素。'));
 });
-fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；ComfyUI '+(v.comfy?'已配置':'未配置')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
+fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
 modeState();controls();

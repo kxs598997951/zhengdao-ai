@@ -150,7 +150,7 @@ class Bridge(unittest.TestCase):
 
     def test_http_local_and_pixels(self):
         http=Server(("127.0.0.1",0),Handler)
-        http.lama=http.comfy=http.vision=None
+        http.lama=http.comfy=http.diffusion=http.vision=None
         url=self.setup_server(http);a,m,_=scene()
         def b64(b):return base64.b64encode(b).decode()
         data={"image":b64(png(a)),"mask":b64(png(m.astype(np.uint8)*255)),"mode":"remove"}

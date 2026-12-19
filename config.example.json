@@ -9,5 +9,16 @@
     "negative": "text, watermark, extreme saturation, obvious seam",
     "loras": []
   },
-  "vision": {"model":"qwen3-vl:2b"}
+  "vision": {
+    "model": "qwen3-vl:2b"
+  },
+  "local_generation": {
+    "device": "auto",
+    "threads": 4,
+    "max_side": 512,
+    "steps": 18,
+    "cfg": 6.5,
+    "default_prompt": "natural photograph, seamless continuation, matching the original lighting, color palette and perspective",
+    "negative": "watermark, text overlay, cutout, oversaturated, seam, illustration"
+  }
 }

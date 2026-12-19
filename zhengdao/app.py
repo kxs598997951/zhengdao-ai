@@ -19,6 +19,7 @@ from PIL import Image
 
 from .core import Frame, encode, interpret, load_image, load_mask, perform, png, select_box
 from .engines import Comfy, Lama, Vision
+from .local_engines import LocalDiffusion, ManagedVision, SD_SAFETENSORS, decode_plan
 
 ROOT=Path(__file__).resolve().parent.parent
 BUDGET=88_000_000
@@ -83,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
-            return self.data({"lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"vision":bool(self.server.vision)})
+            return self.data({"lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
         assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
         if self.path not in assets:
             return self.data({"error":"找不到页面。"},404)
@@ -120,13 +121,19 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             GATE.release()
 
+    def vision_plan(self,frame,prompt):
+        if isinstance(self.server.diffusion,LocalDiffusion):
+            self.server.diffusion.release()
+        inferred=self.server.vision.describe(frame,prompt)
+        return inferred if isinstance(inferred,dict) else decode_plan(inferred)
+
     def dispatch(self,req):
         if self.path=="/api/interpret":
             plan=interpret(req.get("prompt",""))
             if req.get("use_vision") is True:
                 if not self.server.vision:
                     raise ValueError("未配置本地图像理解服务。")
-                plan["description"]=self.server.vision.describe(load_image(b64(req["image"])),plan["prompt"])
+                plan.update(self.vision_plan(load_image(b64(req["image"])),plan["prompt"]))
             return self.data(plan)
         frame=load_image(b64(req["image"]))
         h,w=frame.rgb.shape[:2]
@@ -147,20 +154,40 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200,png(mask.astype(np.uint8)*255),"image/png")
         mode=req["mode"]
         fmt=req.get("format","png")
-        backend=self.server.lama if mode=="lama" else self.server.comfy
+        backend=self.server.lama if mode=="lama" else self.server.comfy or self.server.diffusion
+        prompt=interpret(req["prompt"])["prompt"] if req.get("prompt") and mode in {"fill","outpaint"} else ""
+        prompt_for_model=req.get("generation_prompt")
+        if mode in {"fill","outpaint"} and isinstance(prompt_for_model,str) and prompt_for_model.strip():
+            prompt=prompt_for_model.strip()[:256]
+        elif mode in {"fill","outpaint"} and re.search(r"[\u3400-\u9fff]",prompt) and self.server.vision:
+            # Visual translation for diffusion, never changes mask, dimensions, or operation.
+            ask=("请只为"+("生成式扩图" if mode=="outpaint" else "生成式填充")+"编写英文提示。用户原话："+prompt)
+            vis=self.vision_plan(frame,ask)
+            if vis.get("model_mode")==mode and vis.get("generation_prompt"):
+                prompt=vis["generation_prompt"]
+            elif isinstance(self.server.diffusion,LocalDiffusion) and not self.server.comfy:
+                raise ValueError("没有得到与选定操作一致的英文生成提示，请先点「看图理解」核对，或输入英文描述。")
         # The editor explicitly marks its preview-sized masks; file bridge rejects dimensional mismatch.
         mask=load_mask(b64(req["mask"]),(w,h),resize=req.get("preview_mask") is True) if req.get("mask") else None
         result=perform(frame,mode,mask,offset=req.get("offset"),padding=req.get("padding"),
                        feather=req.get("feather",0),match=req.get("match") is True,backend=backend,
-                       prompt=interpret(req["prompt"])["prompt"] if req.get("prompt") and mode in {"fill","outpaint"} else "")
+                       prompt=prompt)
         self.send(200,encode(result,fmt),"image/png" if fmt=="png" else "image/jpeg")
 
 
 def setup(args):
     cfg=config(args.config)
-    return (Lama(args.lama) if args.lama else None,
-            Comfy(args.comfy,cfg) if args.comfy else None,
-            Vision(args.ollama,cfg["vision"]["model"]) if getattr(args,"ollama",None) else None)
+    models=Path(args.models)
+    lama_path=Path(args.lama) if args.lama else models/"lama"/"lama_fp32.onnx"
+    sd_path=Path(args.local_diffusion) if args.local_diffusion else models/"sd15"
+    comfy=Comfy(args.comfy,cfg) if args.comfy else None
+    diffusion=LocalDiffusion(sd_path,cfg["local_generation"]) if (args.local_diffusion or all((sd_path/f).is_file() for f in ("model_index.json",*SD_SAFETENSORS))) and not comfy else None
+    binary=models/"runtime"/("llama-server.exe" if sys.platform=="win32" else "llama-server")
+    qwen_model=models/"qwen"/"Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+    qwen_mm=models/"qwen"/"mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
+    vision=(Vision(args.ollama,cfg["vision"]["model"]) if getattr(args,"ollama",None) else
+            ManagedVision(binary,qwen_model,qwen_mm) if all(x.is_file() for x in (binary,qwen_model,qwen_mm)) else None)
+    return (Lama(lama_path) if args.lama or lama_path.is_file() else None,comfy,diffusion,vision)
 
 
 def main(argv=None):
@@ -178,16 +205,18 @@ def main(argv=None):
     edit.add_argument("--prompt",default="")
     for sub in (serve,edit):
         sub.add_argument("--config",default=str(ROOT/"config.example.json"))
+        sub.add_argument("--models",default=str(ROOT/"models"),help="整合模型目录")
+        sub.add_argument("--local-diffusion",help="加载已有的同结构本地 SD1.5 inpainting 权重")
         sub.add_argument("--lama",help="本地、可信的 LaMa ONNX 文件")
         sub.add_argument("--comfy",help="显式指定本机或受信局域网 ComfyUI")
     args=parser.parse_args(argv)
     try:
-        lama,comfy,vision=setup(args)
+        lama,comfy,diffusion,vision=setup(args)
         if args.cmd=="serve":
             if not 1024<=args.port<=65535:
                 raise ValueError("端口须在 1024–65535 之间。")
             with Server(("127.0.0.1",args.port),Handler) as server:
-                server.lama,server.comfy,server.vision=lama,comfy,vision
+                server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V0.1：{url}",flush=True)
                 if args.open:
@@ -200,7 +229,7 @@ def main(argv=None):
             source=load_image(file_arg(args.input)); h,w=source.rgb.shape[:2]
             mask=load_mask(file_arg(args.mask),(w,h)) if args.mask else None
             res=perform(source,args.mode,mask,offset=args.offset,padding=args.padding,prompt=args.prompt,
-                        feather=args.feather,match=args.match,backend=lama if args.mode=="lama" else comfy)
+                        feather=args.feather,match=args.match,backend=lama if args.mode=="lama" else comfy or diffusion)
             dst=Path(args.output)
             fmt={".png":"png",".jpg":"jpg",".jpeg":"jpg"}.get(dst.suffix.lower())
             raw=encode(res,fmt)

@@ -8,6 +8,9 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from .adaptive_training import vision_footprint, run_adaptive
+from .checkpoint import Checkpoint, checkpoint_path, seed_step
+from .replay import snapshot, require_history
+from .training_schedule import epoch_indices
 
 
 def load_dataset(manifest):
@@ -98,22 +101,21 @@ def assistant_batch(processor, row, max_tokens):
     return batch
 
 
-def fit(model, batches, steps, device, seed=42, plan=None):
+def fit(model, batches, steps, device, seed=42, plan=None, checkpoint=None):
     import torch
     from contextlib import nullcontext
-    rng = random.Random(seed)
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
         raise ValueError("没有可训练参数。")
     optimizer = torch.optim.AdamW(params, lr=5e-5)
     model.train()
-    losses, order = [], []
-    changed = False
-    for i in range(steps):
-        if not order:
-            order = list(range(len(batches)))
-            rng.shuffle(order)
-        batch = {k: v.to(device) for k, v in batches[order.pop()]().items()}
+    losses = checkpoint.restore(model, optimizer) if checkpoint else []
+    changed = bool(losses)
+    for i, index in enumerate(epoch_indices(len(batches), steps, seed)):
+        if i < len(losses):
+            continue
+        seed_step(seed, i)
+        batch = {k: v.to(device) for k, v in batches[index]().items()}
         optimizer.zero_grad(set_to_none=True)
         with plan.saved_tensors() if plan else nullcontext():
             loss = model(**batch).loss
@@ -125,6 +127,8 @@ def fit(model, batches, steps, device, seed=42, plan=None):
             changed = True
         optimizer.step()
         losses.append(loss.item())
+        if checkpoint and changed:
+            checkpoint.maybe_save(model, optimizer, losses, plan.status() if plan else None)
     if not changed:
         raise ValueError("未观察到有效梯度，禁止保存权重。")
     return losses
@@ -168,15 +172,22 @@ def train_attempt(args, rows, plan):
     base_files = base_snapshot(args.base)
     data_files = data_snapshot(args.manifest, rows)
     parent_files = None
+    history = snapshot(rows, args.manifest.resolve().parent)
     if args.parent:
-        verify_candidate(args.parent, base_files)
+        parent_meta = verify_candidate(args.parent, base_files)
+        require_history(parent_meta.get("replay_snapshot"), history)
+        if args.steps < len(rows["train"]):
+            raise ValueError("续训必须至少覆盖全部历史和新增训练样本一轮。")
         parent_files = adapter_snapshot(args.parent)
+    identity = dict(kind="qwen3-vl", base=base_files, data=data_files, parent=parent_files,
+                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=1)
+    checkpoint = Checkpoint(checkpoint_path(args.output), identity, args.steps)
     model, processor, device = runtime(args.base, args.parent, True, plan=plan)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
     from .vision_eval import compare, measure
     holdout = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["holdout"]]
     before = measure(model, holdout, device)
-    losses = fit(model, batches, args.steps, device, args.seed, plan=plan)
+    losses = fit(model, batches, args.steps, device, args.seed, plan=plan, checkpoint=checkpoint)
     validation = compare(before, measure(model, holdout, device))
     if (base_files != base_snapshot(args.base) or data_files != data_snapshot(args.manifest, rows)
             or (args.parent and parent_files != adapter_snapshot(args.parent))):
@@ -192,6 +203,8 @@ def train_attempt(args, rows, plan):
                 "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
                 "train": len(rows["train"]), "holdout": len(rows["holdout"])}
         meta["validation"] = validation
+        meta["replay_snapshot"] = history
+        meta["checkpoint_identity"] = checkpoint.identity
         meta["training_policy"] = plan.status()
         meta.update(base_snapshot=base_files, data_snapshot=data_files, parent_snapshot=parent_files,
                     adapter_snapshot=adapter_snapshot(stage))
@@ -200,6 +213,7 @@ def train_attempt(args, rows, plan):
         if args.output.exists():
             raise ValueError("禁止覆盖已有权重目录。")
         stage.rename(args.output)
+        checkpoint.path.unlink(missing_ok=True)
 
 
 def main():
@@ -208,13 +222,19 @@ def main():
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--parent", type=Path)
-    p.add_argument("--steps", type=int, default=100)
+    budget = p.add_mutually_exclusive_group()
+    budget.add_argument("--steps", type=int)
+    budget.add_argument("--epochs", type=int, help="完整数据轮次，默认 1")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=4096)
     a = p.parse_args()
-    if a.output.exists() or a.steps < 1 or a.max_tokens < 256:
+    if (a.output.exists() or (a.steps is not None and a.steps < 1)
+            or (a.epochs is not None and not 1 <= a.epochs <= 100) or a.max_tokens < 256):
         p.error("输出必须为新目录，训练步数及上下文预算必须有效。")
-    train(a, load_dataset(a.manifest))
+    rows = load_dataset(a.manifest)
+    if a.steps is None:
+        a.steps = len(rows['train']) * (a.epochs or 1)
+    train(a, rows)
 
 
 if __name__ == "__main__":

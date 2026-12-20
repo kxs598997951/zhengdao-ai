@@ -13,6 +13,7 @@ from .hardware import release
 from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
 from .training_schedule import epoch_indices, training_budget, LatentCache
+from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapshot, seed_step
 
 
 def read_pair(folder, side):
@@ -59,7 +60,7 @@ def condition(pipe, pair, device):
     return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None):
     import torch
     from contextlib import nullcontext
     from diffusers import StableDiffusionXLInpaintPipeline
@@ -77,8 +78,11 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     for param in params:
         param.data = param.data.float()
     optimizer = torch.optim.AdamW(params, lr=5e-5, weight_decay=0.01)
-    losses = []
+    losses = checkpoint.restore(unet, optimizer) if checkpoint else []
     for step, index in enumerate(epoch_indices(len(samples), steps, seed)):
+        if step < len(losses):
+            continue
+        seed_step(seed, step)
         target, visible, mask, embedding, pooled, times = (
             x.to(device=device, dtype=dtype) for x in samples[index])
         noise = torch.randn_like(target)
@@ -96,6 +100,8 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
         losses.append(loss.item())
+        if checkpoint:
+            checkpoint.maybe_save(unet, optimizer, losses, plan.status() if plan else None)
         print(f"{step+1}/{steps} loss={losses[-1]:.6f}", flush=True)
     weights = convert_state_dict_to_diffusers(get_peft_model_state_dict(unet))
     if not any("lora.up" in k and v.count_nonzero().item() for k, v in weights.items()):
@@ -127,6 +133,11 @@ def train_attempt(args, plan):
     torch.manual_seed(args.seed)
     random.shuffle(folders)
     folders = folders[:count]
+    base_files = tree_snapshot(args.models/"sdxl")
+    data_files = pair_snapshot(folders)
+    identity = dict(kind="sdxl", base=base_files, data=data_files, steps=steps, seed=args.seed,
+                    side=args.side, rank=4, recipe=1)
+    checkpoint = Checkpoint(checkpoint_path(args.output), identity, steps)
     if args.cache_dir is not None:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -143,6 +154,7 @@ def train_attempt(args, plan):
         pipe.vae.to(device=preparation, dtype=torch.float32).eval()
         pipe.enable_vae_tiling()
         for i, folder in enumerate(folders, 1):
+            seed_step(args.seed, -i)
             samples.append(condition(pipe, read_pair(folder, args.side), preparation))
             print(f"precompute {i}/{count}", flush=True)
         unet = pipe.unet
@@ -150,15 +162,21 @@ def train_attempt(args, plan):
         release()
         device = torch.device(plan.device)
         stage = Path(stage_dir)/"candidate"
-        losses = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed, plan=plan)
+        torch.manual_seed(args.seed)
+        losses = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed,
+                     plan=plan, checkpoint=checkpoint)
+        if base_files != tree_snapshot(args.models/"sdxl") or data_files != pair_snapshot(folders):
+            raise ValueError("训练期间基础模型或素材发生变化。")
         summary = dict(status="candidate_unverified", steps=steps, epochs=args.epochs,
                        side=args.side, samples=len(samples), seed=args.seed, losses=losses,
-                       training_policy=plan.status(),
+                       training_policy=plan.status(), checkpoint_identity=checkpoint.identity,
+                       base_snapshot=base_files, training_pairs=data_files,
                        base="diffusers/stable-diffusion-xl-1.0-inpainting-0.1")
         (stage/"training.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         if args.output.exists():
             raise ValueError("禁止覆盖旧候选权重。")
         stage.rename(args.output)
+        checkpoint.path.unlink(missing_ok=True)
 
 
 def main():

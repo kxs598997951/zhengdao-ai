@@ -2,6 +2,7 @@
 import argparse
 import json
 import random
+import tempfile
 from pathlib import Path
 
 import cv2
@@ -10,6 +11,7 @@ import numpy as np
 from .core import bounds, load_image, load_mask
 from .hardware import probe, release
 from .quality import protected_equal
+from .training_schedule import epoch_indices, training_budget, LatentCache
 
 
 def read_pair(folder, side):
@@ -56,7 +58,7 @@ def condition(pipe, pair, device):
     return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42):
     import torch
     from diffusers import StableDiffusionXLInpaintPipeline
     from diffusers.utils import convert_state_dict_to_diffusers
@@ -74,11 +76,9 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4):
         param.data = param.data.float()
     optimizer = torch.optim.AdamW(params, lr=5e-5, weight_decay=0.01)
     losses = []
-    for step in range(steps):
-        if step % len(samples) == 0:
-            random.shuffle(samples)
+    for step, index in enumerate(epoch_indices(len(samples), steps, seed)):
         target, visible, mask, embedding, pooled, times = (
-            x.to(device=device, dtype=dtype) for x in samples[step % len(samples)])
+            x.to(device=device, dtype=dtype) for x in samples[index])
         noise = torch.randn_like(target)
         t = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device)
         noisy = scheduler.add_noise(target, noise, t)
@@ -110,37 +110,50 @@ def train(args):
         raise ValueError("训练需至少 10 GiB 当前空闲 CUDA 显存和 8 GiB 可用内存。请先关闭编辑器。")
     if args.output.exists():
         raise ValueError("输出目录已存在，请指定新目录。")
-    folders = sorted(f for f in (args.personal_dir/"accepted").glob("*/")
-                     if not f.name.startswith(".") and (f/"edit.json").is_file())
     if args.corpus is not None:
-        synthetic = sorted(f for f in (args.corpus/"train").glob("*/")
-                           if (f/"edit.json").is_file())
-        if not synthetic:
-            raise ValueError("素材库没有可训练样本。请先运行 corpus。")
-        folders.extend(synthetic)
-    if not folders:
-        raise ValueError("请先准备素材库或在工作台认可并保存训练样本。")
+        # Do not silently mix accepted edits with a held-out corpus: those edits
+        # may have been created from evaluation photos.
+        folders = sorted(f for f in (args.corpus/"train").glob("*/")
+                         if not f.name.startswith(".") and (f/"edit.json").is_file())
+    else:
+        folders = sorted(f for f in (args.personal_dir/"accepted").glob("*/")
+                         if not f.name.startswith(".") and (f/"edit.json").is_file())
+    count, steps = training_budget(len(folders), args.steps, args.epochs)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     random.shuffle(folders)
-    pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
-        str(args.models/"sdxl"), variant="fp16", torch_dtype=torch.float16,
-        local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
-    scheduler = DDPMScheduler.from_config(pipe.scheduler.config)
-    device = torch.device("cuda")
-    pipe.text_encoder.to(device)
-    pipe.text_encoder_2.to(device)
-    pipe.vae.to(device=device, dtype=torch.float32)
-    pipe.enable_vae_tiling()
-    samples = [condition(pipe, read_pair(f, args.side), device) for f in folders[:args.steps]]
-    unet = pipe.unet
-    del pipe
-    release()
-    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    losses = fit(unet, scheduler, samples, args.steps, device, dtype, args.output)
-    summary = dict(steps=args.steps, side=args.side, samples=len(samples), seed=args.seed, losses=losses,
-                   base="diffusers/stable-diffusion-xl-1.0-inpainting-0.1")
-    (args.output/"training.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    folders = folders[:count]
+    if args.cache_dir is not None:
+        args.cache_dir.mkdir(parents=True, exist_ok=True)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="zhengdao-latents-", dir=args.cache_dir) as cache_dir, \
+         tempfile.TemporaryDirectory(prefix=".generation-stage-", dir=args.output.parent) as stage_dir:
+        samples = LatentCache(Path(cache_dir)/"cache")
+        pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
+            str(args.models/"sdxl"), variant="fp16", torch_dtype=torch.float16,
+            local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
+        scheduler = DDPMScheduler.from_config(pipe.scheduler.config)
+        device = torch.device("cuda")
+        pipe.text_encoder.to(device)
+        pipe.text_encoder_2.to(device)
+        pipe.vae.to(device=device, dtype=torch.float32)
+        pipe.enable_vae_tiling()
+        for i, folder in enumerate(folders, 1):
+            samples.append(condition(pipe, read_pair(folder, args.side), device))
+            print(f"precompute {i}/{count}", flush=True)
+        unet = pipe.unet
+        del pipe
+        release()
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        stage = Path(stage_dir)/"candidate"
+        losses = fit(unet, scheduler, samples, steps, device, dtype, stage, seed=args.seed)
+        summary = dict(status="candidate_unverified", steps=steps, epochs=args.epochs,
+                       side=args.side, samples=len(samples), seed=args.seed, losses=losses,
+                       base="diffusers/stable-diffusion-xl-1.0-inpainting-0.1")
+        (stage/"training.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        if args.output.exists():
+            raise ValueError("禁止覆盖旧候选权重。")
+        stage.rename(args.output)
 
 
 def main():
@@ -149,12 +162,13 @@ def main():
     parser.add_argument("--personal-dir", type=Path, default=Path.home()/".zhengdao-ai")
     parser.add_argument("--corpus", type=Path, help="Prepared corpus root; holdout is never loaded")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--steps", default=60, type=int)
+    budget = parser.add_mutually_exclusive_group()
+    budget.add_argument("--steps", type=int, help="随机抽样训练，默认 60 步")
+    budget.add_argument("--epochs", type=int, help="每轮覆盖全部训练样本")
+    parser.add_argument("--cache-dir", type=Path, help="本地临时潜变量缓存父目录")
     parser.add_argument("--side", choices=(512, 640, 768), default=512, type=int)
     parser.add_argument("--seed", default=42, type=int)
     args = parser.parse_args()
-    if not 1 <= args.steps <= 500:
-        parser.error("步数范围为 1–500。")
     try:
         train(args)
     except (ValueError, RuntimeError, OSError, KeyError, IndexError) as exc:

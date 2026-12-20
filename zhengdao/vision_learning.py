@@ -161,7 +161,14 @@ def runtime(base, adapter=None, training=False, rank=8):
 
 def train(args, rows):
     import torch
+    from .vision_validation import base_snapshot, data_snapshot, adapter_snapshot, verify_candidate
     torch.manual_seed(args.seed)
+    base_files = base_snapshot(args.base)
+    data_files = data_snapshot(args.manifest, rows)
+    parent_files = None
+    if args.parent:
+        verify_candidate(args.parent, base_files)
+        parent_files = adapter_snapshot(args.parent)
     model, processor, device = runtime(args.base, args.parent, True)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
     from .vision_eval import compare, measure
@@ -169,6 +176,9 @@ def train(args, rows):
     before = measure(model, holdout, device)
     losses = fit(model, batches, args.steps, device, args.seed)
     validation = compare(before, measure(model, holdout, device))
+    if (base_files != base_snapshot(args.base) or data_files != data_snapshot(args.manifest, rows)
+            or (args.parent and parent_files != adapter_snapshot(args.parent))):
+        raise ValueError("训练期间基础模型、数据或父权重发生变化。")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Publish only a complete candidate. Never overwrite or auto-activate.
     with tempfile.TemporaryDirectory(dir=args.output.parent, prefix=".vision-stage-") as tmp:
@@ -180,7 +190,9 @@ def train(args, rows):
                 "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
                 "train": len(rows["train"]), "holdout": len(rows["holdout"])}
         meta["validation"] = validation
-        meta["weights_sha256"] = hashlib.sha256((stage / "adapter_model.safetensors").read_bytes()).hexdigest()
+        meta.update(base_snapshot=base_files, data_snapshot=data_files, parent_snapshot=parent_files,
+                    adapter_snapshot=adapter_snapshot(stage))
+        meta["weights_sha256"] = meta["adapter_snapshot"]["adapter_model.safetensors"]
         (stage / "training.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         if args.output.exists():
             raise ValueError("禁止覆盖已有权重目录。")

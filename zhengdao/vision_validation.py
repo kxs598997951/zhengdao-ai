@@ -1,0 +1,148 @@
+"""Offline paired vision evaluation and artifact fingerprints; never activates weights."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def base_snapshot(base):
+    extensions = {".json", ".safetensors", ".txt", ".model", ".jinja"}
+    files = {p.name: sha256(p) for p in sorted(base.iterdir())
+             if p.is_file() and p.suffix in extensions}
+    if "config.json" not in files or not any(p.endswith(".safetensors") for p in files):
+        raise ValueError("基础模型文件不完整。")
+    return files
+
+
+def data_snapshot(manifest, rows):
+    root = manifest.resolve().parent
+    paths = {Path(item["path"]) for split in rows.values() for row in split for item in row["images"]}
+    return {"manifest_sha256": sha256(manifest),
+            "images": {str(p.relative_to(root)): sha256(p) for p in sorted(paths)}}
+
+
+def adapter_snapshot(adapter):
+    return {name: sha256(adapter / name) for name in
+            ("adapter_config.json", "adapter_model.safetensors")}
+
+
+def verify_candidate(adapter, base, data=None):
+    meta = json.loads((adapter / "training.json").read_text(encoding="utf-8"))
+    if (meta.get("kind") != "qwen3-vl-lora" or meta.get("base_snapshot") != base
+            or meta.get("adapter_snapshot") != adapter_snapshot(adapter)):
+        raise ValueError("基础模型或适配器指纹不匹配。")
+    if data is not None and meta.get("data_snapshot") != data:
+        raise ValueError("训练/留出数据与候选记录不一致。")
+    return meta
+
+
+def score_reply(row, reply):
+    from .quality import PLAN, JUDGE
+    fields = PLAN if row["task"] == "plan" else JUDGE
+    try:
+        value = json.loads(reply)
+    except (ValueError, TypeError):
+        value = None
+    valid = isinstance(value, dict) and value.keys() == fields.keys()
+    if valid:
+        for key, kind in fields.items():
+            v = value[key]
+            valid &= (v in kind if isinstance(kind, list) else type(v) is kind)
+            if type(v) is int:
+                valid &= 0 <= v <= 100
+            if type(v) is str:
+                valid &= len(v) <= 512
+    keys = ("operation",) if row["task"] == "plan" else ("intent", "shadow_ok", "seam_ok")
+    exact = {k: bool(valid and value[k] == row["answer"][k]) for k in keys}
+    score_error = abs(value["score"] - row["answer"]["score"]) if valid and row["task"] == "review" else None
+    return {"schema_ok": bool(valid), "control_exact": exact,
+            "all_controls_correct": all(exact.values()), "score_error": score_error}
+
+
+def paired_metrics(rows, baseline, candidate, minimum=20):
+    if minimum < 1 or len(rows) != len(baseline) or len(rows) != len(candidate):
+        raise ValueError("留出集对照结果不完整。")
+    details = [{"id": i, "task": row["task"], "group": row["group"],
+                "baseline": score_reply(row, a), "candidate": score_reply(row, b)}
+               for i, (row, a, b) in enumerate(zip(rows, baseline, candidate))]
+    summary = {}
+    for task in ("plan", "review"):
+        part = [d for d in details if d["task"] == task]
+        entry = {"samples": len(part), "groups": len({d["group"] for d in part})}
+        for side in ("baseline", "candidate"):
+            scores = [d[side] for d in part]
+            errors = [s["score_error"] for s in scores if s["score_error"] is not None]
+            entry[side] = {"schema_ok": sum(s["schema_ok"] for s in scores),
+                           "all_controls_correct": sum(s["all_controls_correct"] for s in scores),
+                           "score_mae": math.fsum(errors)/len(errors) if errors else None}
+        summary[task] = entry
+    # This screen evaluates only structured control fields, not visual semantics.
+    enough = all(s["samples"] >= minimum and s["groups"] >= 2 for s in summary.values())
+    no_regression = all(s["candidate"]["schema_ok"] == s["samples"] and
+                        s["candidate"]["all_controls_correct"] >= s["baseline"]["all_controls_correct"]
+                        for s in summary.values())
+    improvement = any(s["candidate"]["all_controls_correct"] > s["baseline"]["all_controls_correct"]
+                      for s in summary.values())
+    return {"tasks": summary, "minimum_per_task": minimum, "rows": details,
+            "control_screen_passed": enough and no_regression and improvement,
+            "semantic_review_required": True, "approved_for_activation": False}
+
+
+def predict(base, adapter, rows, max_tokens):
+    import torch
+    from .vision_learning import runtime, messages, encode
+    from .hardware import release
+    model, processor, device = runtime(base, adapter)
+    model.eval()
+    outputs = []
+    try:
+        with torch.inference_mode():
+            for row in rows:
+                batch = encode(processor, messages(row), True, max_tokens).to(device)
+                n = batch["input_ids"].shape[1]
+                ids = model.generate(**batch, do_sample=False, max_new_tokens=640)
+                outputs.append(processor.batch_decode(ids[:, n:], skip_special_tokens=True,
+                                                      clean_up_tokenization_spaces=False)[0])
+    finally:
+        del model, processor
+        release()
+    return outputs
+
+
+def main():
+    from .vision_learning import load_dataset
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("base", "manifest", "adapter", "report"):
+        p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--minimum", type=int, default=20)
+    a = p.parse_args()
+    if a.report.exists():
+        p.error("禁止覆盖已有评估报告。")
+    rows = load_dataset(a.manifest)
+    base, data = base_snapshot(a.base), data_snapshot(a.manifest, rows)
+    meta = verify_candidate(a.adapter, base, data)
+    snapshot = adapter_snapshot(a.adapter)
+    a0 = predict(a.base, None, rows["holdout"], meta["max_tokens"])
+    a1 = predict(a.base, a.adapter, rows["holdout"], meta["max_tokens"])
+    if (base != base_snapshot(a.base) or data != data_snapshot(a.manifest, rows)
+            or snapshot != adapter_snapshot(a.adapter)):
+        raise ValueError("评估期间文件发生变化。")
+    report = paired_metrics(rows["holdout"], a0, a1, a.minimum)
+    report.update(base_snapshot=base, data_snapshot=data, adapter_snapshot=snapshot,
+                  baseline_replies=a0, candidate_replies=a1)
+    with a.report.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+    return 0 if report["control_screen_passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

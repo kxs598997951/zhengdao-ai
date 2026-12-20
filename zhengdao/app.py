@@ -204,7 +204,8 @@ def main(argv=None):
     serve=subs.add_parser("serve",help="启动本地编辑器")
     serve.add_argument("--port",type=int,default=8765)
     serve.add_argument("--personal-dir",type=Path,default=Path.home()/".zhengdao-ai",help="本地参考库和认可样本目录")
-    serve.add_argument("--adapter",type=Path,help="高质量模式专用的本地 SDXL LoRA 目录")
+    serve.add_argument("--adapter",type=Path,help="实验对照专用 SDXL LoRA，不代表正式批准")
+    serve.add_argument("--registry",type=Path,help="正式权重注册表，默认在 personal-dir 内")
     serve.add_argument("--open",action="store_true")
     serve.add_argument("--ollama",help="显式指定本机或受信局域网 Ollama")
     edit=subs.add_parser("edit",help="接收外部编辑器导出的原图和蒙版")
@@ -225,8 +226,12 @@ def main(argv=None):
         if args.cmd=="serve":
             if not 1024<=args.port<=65535:
                 raise ValueError("端口须在 1024–65535 之间。")
+            from .model_registry import Registry
+            registry = Registry(args.registry or args.personal_dir/"generation_registry.json", Path(args.models)/"sdxl")
+            adapter = args.adapter if args.adapter else registry.current()
+            adapter_mode = "experimental" if args.adapter else "approved" if adapter else "base"
             with Server(("127.0.0.1",args.port),Handler) as server:
-                server.studio=Studio(args.models,args.personal_dir,args.adapter)
+                server.studio=Studio(args.models,args.personal_dir,adapter,adapter_mode=adapter_mode)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V0.1：{url}",flush=True)

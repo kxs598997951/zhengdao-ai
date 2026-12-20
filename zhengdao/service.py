@@ -11,7 +11,7 @@ from .xl import XL, XL_FILES, VISION_FILES
 
 
 class Studio:
-    def __init__(self, models, data_dir, adapter=None):
+    def __init__(self, models, data_dir, adapter=None, adapter_mode=None):
         self.personal = Personal(data_dir)
         models = Path(models)
         binary = models/"runtime"/("llama-server.exe" if sys.platform == "win32" else "llama-server")
@@ -19,13 +19,14 @@ class Studio:
         vision = [models/"qwen8"/name for name in VISION_FILES]
         self.editor = None
         self.adapter = adapter
+        self.adapter_mode = adapter_mode or ('experimental' if adapter else 'base')
         if adapter and not (Path(adapter)/"pytorch_lora_weights.safetensors").is_file():
             raise ValueError("未找到指定的 LoRA 适配器。")
         if all(x.is_file() for x in [binary, *vision, *(gen/name for name in XL_FILES)]):
             self.editor = Editor(ManagedVision(binary, *vision), XL(gen, adapter))
 
     def status(self):
-        state = {"ready": False, "lora": bool(self.adapter)}
+        state = {"ready": False, "lora": bool(self.adapter), "adapter_mode": self.adapter_mode}
         if not self.editor:
             return dict(state, message="未安装高质量模型。Windows 使用 -Quality，Mac 使用 --quality。")
         try:
@@ -69,6 +70,6 @@ class Studio:
         ref = store.nearest(frame) if req.get("personal") is True else None
         outcome = self.editor.run(frame, req["prompt"], mask, padding=req.get("padding"), reference=ref,
                                   feather=req.get("feather", 0), match=req.get("match") is True)
-        outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter),
+        outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter), adapter_mode=self.adapter_mode,
                               model="SDXL inpainting 0.1", vision="Qwen3-VL-8B Q4_K_M")
         return handler.data({"ticket": store.remember(outcome), "report": outcome.report})

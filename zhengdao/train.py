@@ -112,8 +112,14 @@ def train(args):
         raise ValueError("输出目录已存在，请指定新目录。")
     folders = sorted(f for f in (args.personal_dir/"accepted").glob("*/")
                      if not f.name.startswith(".") and (f/"edit.json").is_file())
+    if args.corpus is not None:
+        synthetic = sorted(f for f in (args.corpus/"train").glob("*/")
+                           if (f/"edit.json").is_file())
+        if not synthetic:
+            raise ValueError("素材库没有可训练样本。请先运行 corpus。")
+        folders.extend(synthetic)
     if not folders:
-        raise ValueError("请先在工作台认可并保存训练样本。")
+        raise ValueError("请先准备素材库或在工作台认可并保存训练样本。")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     random.shuffle(folders)
@@ -141,6 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=Path(__file__).resolve().parent.parent/"models")
     parser.add_argument("--personal-dir", type=Path, default=Path.home()/".zhengdao-ai")
+    parser.add_argument("--corpus", type=Path, help="Prepared corpus root; holdout is never loaded")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--steps", default=60, type=int)
     parser.add_argument("--side", choices=(512, 640, 768), default=512, type=int)

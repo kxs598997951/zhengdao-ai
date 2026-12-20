@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import __version__, versioned_html
 from .core import Frame, encode, interpret, load_image, load_mask, perform, png, select_box
 from .engines import Comfy, Lama, Vision
 from .service import Studio
@@ -36,7 +37,7 @@ def config(path):
     if not (128<=c["max_side"]<=2048 and 1<=c["steps"]<=80 and 10<=c["timeout_s"]<=900 and c["checkpoint"]):
         raise ValueError("生成配置的分辨率、步数、超时或模型名称无效。")
     if len(c.get("loras",[]))>4:
-        raise ValueError("V0.1 最多挂载 4 个 LoRA。")
+        raise ValueError("最多挂载 4 个 LoRA。")
     return cfg
 
 
@@ -60,7 +61,7 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="Zhengdao/0.1"
+    server_version=f"Zhengdao/{__version__}"
 
     def log_message(self,*_):
         pass
@@ -87,12 +88,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
-            return self.data({"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
+            return self.data({"version":__version__,"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
         assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
         if self.path not in assets:
             return self.data({"error":"找不到页面。"},404)
         file,kind=assets[self.path]
-        self.send(200,(WEB/file).read_bytes(),kind+"; charset=utf-8")
+        body=(WEB/file).read_bytes()
+        self.send(200,versioned_html(body) if file=="index.html" else body,kind+"; charset=utf-8")
 
     def do_POST(self):
         allowed_origin={"http://"+self.headers.get("Host","")}
@@ -105,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n=int(self.headers.get("Content-Length",0))
             if not 0<n<=BUDGET:
-                return self.data({"error":"文件太大；V0.1 原文件建议不超过 60 MB。"},413)
+                return self.data({"error":"文件太大；原文件建议不超过 60 MB。"},413)
             self.connection.settimeout(40)
             req=json.loads(self.rfile.read(n))
             if not isinstance(req,dict):
@@ -234,7 +236,7 @@ def main(argv=None):
                 server.studio=Studio(args.models,args.personal_dir,adapter,adapter_mode=adapter_mode)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
-                print(f"正道的光 AI V0.1：{url}",flush=True)
+                print(f"正道的光 AI V{__version__}：{url}",flush=True)
                 if args.open:
                     webbrowser.open(url)
                 try:

@@ -1,0 +1,201 @@
+"""Offline Qwen3-VL supervised LoRA; reviewed labels only, no auto deployment."""
+import argparse
+import hashlib
+import json
+import random
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+
+def load_dataset(manifest):
+    """JSONL: split, group, task, question, images, answer, reviewed=true."""
+    root = manifest.resolve().parent
+    rows = {"train": [], "holdout": []}
+    owners = {}
+    from .quality import PLAN, JUDGE
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        split, group, task = r["split"], r["group"], r["task"]
+        if (split not in rows or not isinstance(group, str) or not group.strip()
+                or task not in ("plan", "review") or r.get("reviewed") is not True
+                or not isinstance(r["question"], str) or not r["question"].strip()):
+            raise ValueError("需要人工复核的规划/复核标签、明确分组及训练/留出划分。")
+        fields = PLAN if task == "plan" else JUDGE
+        answer = r["answer"]
+        if not isinstance(answer, dict) or answer.keys() != fields.keys():
+            raise ValueError("标签字段与工作台 JSON 规范不一致。")
+        for k, kind in fields.items():
+            v = answer[k]
+            valid = (v in kind if isinstance(kind, list) else type(v) is kind)
+            if not valid or (kind is int and not 0 <= v <= 100):
+                raise ValueError("非法标签：" + k)
+        items = r["images"]
+        if not isinstance(items, list) or len(items) not in ((3, 4) if task == "plan" else (5,)):
+            raise ValueError("图像顺序/数量必须与现有工作台一致。")
+        keys = ["group:" + group]
+        for item in items:
+            p = (root / item["path"]).resolve(strict=True)
+            if root not in p.parents or not p.is_file() or not item["label"].strip():
+                raise ValueError("图像必须位于清单目录内。")
+            with Image.open(p) as im:
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                keys.append("image:" + hashlib.sha256(str(im.size).encode()+im.tobytes()).hexdigest())
+            item["path"] = str(p)
+        for key in keys:
+            if owners.setdefault(key, split) != split:
+                raise ValueError("训练/留出集存在同组或相同解码图像泄漏。")
+        rows[split].append(r)
+    if not all(rows.values()):
+        raise ValueError("必须同时具备训练集和独立留出集。")
+    return rows
+
+
+def messages(row, include_answer=False):
+    from .quality import PLANNER, REVIEWER
+    content = [{"type": "text", "text": row["question"]}]
+    for item in row["images"]:
+        with Image.open(item["path"]) as im:
+            photo = ImageOps.exif_transpose(im).convert("RGB")
+            photo.thumbnail((768, 768), Image.Resampling.LANCZOS)
+        content.extend([{"type": "text", "text": item["label"]}, {"type": "image", "image": photo}])
+    result = [{"role": "system", "content": PLANNER if row["task"] == "plan" else REVIEWER},
+              {"role": "user", "content": content}]
+    if include_answer:
+        result.append({"role": "assistant", "content": json.dumps(row["answer"], ensure_ascii=False)})
+    return result
+
+
+def encode(processor, conversation, generation, max_tokens):
+    batch = processor.apply_chat_template(conversation, tokenize=True, return_dict=True,
+                                         return_tensors="pt", add_generation_prompt=generation)
+    if batch["input_ids"].shape[1] > max_tokens:
+        raise ValueError("样本超过视觉上下文预算；不静默截断答案或图像。")
+    if "pixel_values" not in batch or "image_grid_thw" not in batch:
+        raise ValueError("处理器未提供多模态图像输入。")
+    return batch
+
+
+def assistant_batch(processor, row, max_tokens):
+    import torch
+    full = messages(row, True)
+    prompt = encode(processor, full[:-1], True, max_tokens)
+    batch = encode(processor, full, False, max_tokens)
+    n = prompt["input_ids"].shape[1]
+    ids = batch["input_ids"]
+    if n >= ids.shape[1] or not torch.equal(ids[:, :n], prompt["input_ids"]):
+        raise ValueError("聊天模板前缀不一致，拒绝错误监督。")
+    labels = ids.clone()
+    labels[:, :n] = -100
+    labels[batch["attention_mask"] == 0] = -100
+    if not (labels != -100).any():
+        raise ValueError("没有助手监督 token。")
+    batch["labels"] = labels
+    return batch
+
+
+def fit(model, batches, steps, device, seed=42):
+    import torch
+    rng = random.Random(seed)
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params:
+        raise ValueError("没有可训练参数。")
+    optimizer = torch.optim.AdamW(params, lr=5e-5)
+    model.train()
+    losses, order = [], []
+    changed = False
+    for i in range(steps):
+        if not order:
+            order = list(range(len(batches)))
+            rng.shuffle(order)
+        batch = {k: v.to(device) for k, v in batches[order.pop()]().items()}
+        optimizer.zero_grad(set_to_none=True)
+        loss = model(**batch).loss
+        if not torch.isfinite(loss):
+            raise ValueError("非有限训练损失，禁止保存权重。")
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+        if norm.item() > 0:
+            changed = True
+        optimizer.step()
+        losses.append(loss.item())
+    if not changed:
+        raise ValueError("未观察到有效梯度，禁止保存权重。")
+    return losses
+
+
+def runtime(base, adapter=None, training=False, rank=8):
+    import torch
+    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
+    from peft import LoraConfig, PeftModel, get_peft_model
+    from .hardware import probe
+    hw = probe()
+    cfg = json.loads((base / "config.json").read_text(encoding="utf-8"))
+    if cfg.get("model_type") != "qwen3_vl":
+        raise ValueError("需要本地原始 Qwen3-VL Safetensors 权重，不能用 GGUF 训练。")
+    size = sum(p.stat().st_size for p in base.glob("*.safetensors")) / 1024**3
+    if not size:
+        raise ValueError("未找到本地 Safetensors 权重。")
+    if hw.device != "cuda" or not torch.cuda.is_bf16_supported():
+        raise ValueError("本轮仅开放 CUDA BF16 路径；CPU/MPS 真实模型训练尚未验收。")
+    if hw.free_vram < size + 5 or hw.free_ram < 8:
+        raise ValueError("可用资源不足；可选同系列较小原始模型，不自动降级。")
+    device = torch.device("cuda")
+    processor = AutoProcessor.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
+    model = Qwen3VLForConditionalGeneration.from_pretrained(str(base), local_files_only=True,
+                  use_safetensors=True, trust_remote_code=False, torch_dtype=torch.bfloat16).to(device)
+    model.requires_grad_(False)
+    if adapter:
+        model = PeftModel.from_pretrained(model, str(adapter), is_trainable=training, local_files_only=True)
+    elif training:
+        model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank*2,
+                    target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj)"))
+    if training:
+        model.config.use_cache = False
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    return model, processor, device
+
+
+def train(args, rows):
+    import torch
+    torch.manual_seed(args.seed)
+    model, processor, device = runtime(args.base, args.parent, True)
+    batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
+    losses = fit(model, batches, args.steps, device, args.seed)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only a complete candidate. Never overwrite or auto-activate.
+    with tempfile.TemporaryDirectory(dir=args.output.parent, prefix=".vision-stage-") as tmp:
+        stage = Path(tmp) / "candidate"
+        model.save_pretrained(str(stage), safe_serialization=True)
+        meta = {"status": "candidate_unverified", "kind": "qwen3-vl-lora", "base": str(args.base.resolve()),
+                "parent": str(args.parent.resolve()) if args.parent else None,
+                "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
+                "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
+                "train": len(rows["train"]), "holdout": len(rows["holdout"])}
+        meta["weights_sha256"] = hashlib.sha256((stage / "adapter_model.safetensors").read_bytes()).hexdigest()
+        (stage / "training.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        if args.output.exists():
+            raise ValueError("禁止覆盖已有权重目录。")
+        stage.rename(args.output)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--base", type=Path, required=True)
+    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--parent", type=Path)
+    p.add_argument("--steps", type=int, default=100)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--max-tokens", type=int, default=4096)
+    a = p.parse_args()
+    if a.output.exists() or a.steps < 1 or a.max_tokens < 256:
+        p.error("输出必须为新目录，训练步数及上下文预算必须有效。")
+    train(a, load_dataset(a.manifest))
+
+
+if __name__ == "__main__":
+    main()

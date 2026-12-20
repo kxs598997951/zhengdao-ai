@@ -164,7 +164,11 @@ def train(args, rows):
     torch.manual_seed(args.seed)
     model, processor, device = runtime(args.base, args.parent, True)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
+    from .vision_eval import compare, measure
+    holdout = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["holdout"]]
+    before = measure(model, holdout, device)
     losses = fit(model, batches, args.steps, device, args.seed)
+    validation = compare(before, measure(model, holdout, device))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Publish only a complete candidate. Never overwrite or auto-activate.
     with tempfile.TemporaryDirectory(dir=args.output.parent, prefix=".vision-stage-") as tmp:
@@ -175,6 +179,7 @@ def train(args, rows):
                 "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
                 "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
                 "train": len(rows["train"]), "holdout": len(rows["holdout"])}
+        meta["validation"] = validation
         meta["weights_sha256"] = hashlib.sha256((stage / "adapter_model.safetensors").read_bytes()).hexdigest()
         (stage / "training.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         if args.output.exists():

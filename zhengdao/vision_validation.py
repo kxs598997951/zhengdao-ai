@@ -97,11 +97,11 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
             "semantic_review_required": True, "approved_for_activation": False}
 
 
-def predict(base, adapter, rows, max_tokens):
+def predict(base, adapter, rows, max_tokens, plan):
     import torch
     from .vision_learning import runtime, messages, encode
     from .hardware import release
-    model, processor, device = runtime(base, adapter)
+    model, processor, device = runtime(base, adapter, plan=plan)
     model.eval()
     outputs = []
     try:
@@ -131,14 +131,18 @@ def main():
     base, data = base_snapshot(a.base), data_snapshot(a.manifest, rows)
     meta = verify_candidate(a.adapter, base, data)
     snapshot = adapter_snapshot(a.adapter)
-    a0 = predict(a.base, None, rows["holdout"], meta["max_tokens"])
-    a1 = predict(a.base, a.adapter, rows["holdout"], meta["max_tokens"])
+    from .adaptive_training import run_adaptive, vision_footprint
+    def paired(plan):
+        a0 = predict(a.base, None, rows["holdout"], meta["max_tokens"], plan)
+        a1 = predict(a.base, a.adapter, rows["holdout"], meta["max_tokens"], plan)
+        return a0, a1, plan.status()
+    a0, a1, policy = run_adaptive(vision_footprint(a.base), paired)
     if (base != base_snapshot(a.base) or data != data_snapshot(a.manifest, rows)
             or snapshot != adapter_snapshot(a.adapter)):
         raise ValueError("评估期间文件发生变化。")
     report = paired_metrics(rows["holdout"], a0, a1, a.minimum)
     report.update(base_snapshot=base, data_snapshot=data, adapter_snapshot=snapshot,
-                  baseline_replies=a0, candidate_replies=a1)
+                  baseline_replies=a0, candidate_replies=a1, evaluation_policy=policy)
     with a.report.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
     return 0 if report["control_screen_passed"] else 1

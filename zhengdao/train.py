@@ -9,7 +9,8 @@ import cv2
 import numpy as np
 
 from .core import bounds, load_image, load_mask
-from .hardware import probe, release
+from .hardware import release
+from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
 from .training_schedule import epoch_indices, training_budget, LatentCache
 
@@ -58,8 +59,9 @@ def condition(pipe, pair, device):
     return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None):
     import torch
+    from contextlib import nullcontext
     from diffusers import StableDiffusionXLInpaintPipeline
     from diffusers.utils import convert_state_dict_to_diffusers
     from peft import LoraConfig, get_peft_model_state_dict
@@ -83,13 +85,14 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42)
         t = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device)
         noisy = scheduler.add_noise(target, noise, t)
         model_input = torch.cat([noisy, mask, visible], dim=1)
-        prediction = unet(model_input, t, encoder_hidden_states=embedding,
-                          added_cond_kwargs={"text_embeds": pooled, "time_ids": times}).sample
-        loss = (((prediction.float()-noise.float())**2)*mask).sum()/(mask.float().sum()*noise.shape[1])
-        if not torch.isfinite(loss):
-            raise ValueError("训练出现非有限损失，未保存权重。")
         optimizer.zero_grad(set_to_none=True)
-        loss.backward()
+        with plan.saved_tensors() if plan else nullcontext():
+            prediction = unet(model_input, t, encoder_hidden_states=embedding,
+                              added_cond_kwargs={"text_embeds": pooled, "time_ids": times}).sample
+            loss = (((prediction.float()-noise.float())**2)*mask.float()).sum()/(mask.float().sum()*noise.shape[1])
+            if not torch.isfinite(loss):
+                raise ValueError("训练出现非有限损失，未保存权重。")
+            loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
         losses.append(loss.item())
@@ -103,11 +106,12 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42)
 
 
 def train(args):
+    return run_adaptive(generation_footprint(args.models/"sdxl"), lambda plan: train_attempt(args, plan))
+
+
+def train_attempt(args, plan):
     import torch
     from diffusers import DDPMScheduler, StableDiffusionXLInpaintPipeline
-    gpu = probe()
-    if gpu.device != "cuda" or gpu.free_vram < 10 or gpu.free_ram < 8:
-        raise ValueError("训练需至少 10 GiB 当前空闲 CUDA 显存和 8 GiB 可用内存。请先关闭编辑器。")
     if args.output.exists():
         raise ValueError("输出目录已存在，请指定新目录。")
     if args.corpus is not None:
@@ -130,25 +134,26 @@ def train(args):
          tempfile.TemporaryDirectory(prefix=".generation-stage-", dir=args.output.parent) as stage_dir:
         samples = LatentCache(Path(cache_dir)/"cache")
         pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
-            str(args.models/"sdxl"), variant="fp16", torch_dtype=torch.float16,
+            str(args.models/"sdxl"), variant="fp16", torch_dtype=plan.dtype(),
             local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
         scheduler = DDPMScheduler.from_config(pipe.scheduler.config)
-        device = torch.device("cuda")
-        pipe.text_encoder.to(device)
-        pipe.text_encoder_2.to(device)
-        pipe.vae.to(device=device, dtype=torch.float32)
+        preparation = torch.device(plan.preparation_device)
+        pipe.text_encoder.to(preparation).eval()
+        pipe.text_encoder_2.to(preparation).eval()
+        pipe.vae.to(device=preparation, dtype=torch.float32).eval()
         pipe.enable_vae_tiling()
         for i, folder in enumerate(folders, 1):
-            samples.append(condition(pipe, read_pair(folder, args.side), device))
+            samples.append(condition(pipe, read_pair(folder, args.side), preparation))
             print(f"precompute {i}/{count}", flush=True)
         unet = pipe.unet
         del pipe
         release()
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        device = torch.device(plan.device)
         stage = Path(stage_dir)/"candidate"
-        losses = fit(unet, scheduler, samples, steps, device, dtype, stage, seed=args.seed)
+        losses = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed, plan=plan)
         summary = dict(status="candidate_unverified", steps=steps, epochs=args.epochs,
                        side=args.side, samples=len(samples), seed=args.seed, losses=losses,
+                       training_policy=plan.status(),
                        base="diffusers/stable-diffusion-xl-1.0-inpainting-0.1")
         (stage/"training.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         if args.output.exists():

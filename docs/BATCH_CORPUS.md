@@ -19,7 +19,7 @@
 
     python -m zhengdao.train --corpus /local-data/corpus-v1 --output models/adapters/gen-v1 --epochs 2 --cache-dir /local-data/cache
 
---epochs 每轮随机遍历全部训练对（最多 100 轮），与 --steps 互斥；不指定时仍默认抽样 60 步。预计算的六类张量逐样本保存到本机临时 Safetensors 文件，训练时仅加载当前样本。正常退出或 Python 异常时清理缓存，异常断电可能留下临时目录，缓存应在私有目录。预计算阶段仍需要文本编码器及 VAE 的显存，现有 CUDA 门槛不变。候选生成到临时目录，训练与元数据保存均成功后才发布。状态 candidate_unverified，未自动激活。
+--epochs 每轮随机遍历全部训练对（最多 100 轮），与 --steps 互斥；不指定时仍默认抽样 60 步。预计算的六类张量逐样本保存到本机临时 Safetensors 文件，训练时仅加载当前样本。正常退出或 Python 异常时清理缓存，异常断电可能留下临时目录，缓存应在私有目录。预计算阶段仍需要文本编码器及 VAE 的显存，现使用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，固定 CUDA 门槛已移除。候选生成到临时目录，训练与元数据保存均成功后才发布。状态 candidate_unverified，未自动激活。
 
 为避免已认可编辑来自留出照片造成数据泄漏，指定 --corpus 时只用该快照的 train 样本，不再隐式混入 personal-dir/accepted；不指定 --corpus 时仍使用认可样本。下一阶段需要对认可编辑和照片库进行统一分组，再允许混合训练。
 

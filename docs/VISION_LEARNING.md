@@ -1,6 +1,6 @@
 # 理解模型学习（候选实现，尚未验收）
 
-本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；沿用 requirements-quality.txt。当前只开放 CUDA BF16，按实际权重文件大小估算资源门槛（额外 5 GiB 显存、8 GiB 可用 RAM）。门槛不是显存峰值保证，不会自动换较小模型。
+本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；沿用 requirements-quality.txt。现共用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，按本地权重大小与实时资源尝试 CUDA、MPS 或 CPU，不自动换较小模型。真实模型兼容性仍未验收。
 
 ## 数据与命令
 

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageOps
+from .adaptive_training import vision_footprint, run_adaptive
 
 
 def load_dataset(manifest):
@@ -97,8 +98,9 @@ def assistant_batch(processor, row, max_tokens):
     return batch
 
 
-def fit(model, batches, steps, device, seed=42):
+def fit(model, batches, steps, device, seed=42, plan=None):
     import torch
+    from contextlib import nullcontext
     rng = random.Random(seed)
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
@@ -113,10 +115,11 @@ def fit(model, batches, steps, device, seed=42):
             rng.shuffle(order)
         batch = {k: v.to(device) for k, v in batches[order.pop()]().items()}
         optimizer.zero_grad(set_to_none=True)
-        loss = model(**batch).loss
-        if not torch.isfinite(loss):
-            raise ValueError("非有限训练损失，禁止保存权重。")
-        loss.backward()
+        with plan.saved_tensors() if plan else nullcontext():
+            loss = model(**batch).loss
+            if not torch.isfinite(loss):
+                raise ValueError("非有限训练损失，禁止保存权重。")
+            loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         if norm.item() > 0:
             changed = True
@@ -127,26 +130,18 @@ def fit(model, batches, steps, device, seed=42):
     return losses
 
 
-def runtime(base, adapter=None, training=False, rank=8):
+def runtime(base, adapter=None, training=False, rank=8, *, plan):
     import torch
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
     from peft import LoraConfig, PeftModel, get_peft_model
-    from .hardware import probe
-    hw = probe()
     cfg = json.loads((base / "config.json").read_text(encoding="utf-8"))
     if cfg.get("model_type") != "qwen3_vl":
         raise ValueError("需要本地原始 Qwen3-VL Safetensors 权重，不能用 GGUF 训练。")
-    size = sum(p.stat().st_size for p in base.glob("*.safetensors")) / 1024**3
-    if not size:
-        raise ValueError("未找到本地 Safetensors 权重。")
-    if hw.device != "cuda" or not torch.cuda.is_bf16_supported():
-        raise ValueError("本轮仅开放 CUDA BF16 路径；CPU/MPS 真实模型训练尚未验收。")
-    if hw.free_vram < size + 5 or hw.free_ram < 8:
-        raise ValueError("可用资源不足；可选同系列较小原始模型，不自动降级。")
-    device = torch.device("cuda")
+    device = torch.device(plan.device)
     processor = AutoProcessor.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
     model = Qwen3VLForConditionalGeneration.from_pretrained(str(base), local_files_only=True,
-                  use_safetensors=True, trust_remote_code=False, torch_dtype=torch.bfloat16).to(device)
+                  use_safetensors=True, trust_remote_code=False, torch_dtype=plan.dtype(),
+                  low_cpu_mem_usage=True).to(device)
     model.requires_grad_(False)
     if adapter:
         model = PeftModel.from_pretrained(model, str(adapter), is_trainable=training, local_files_only=True)
@@ -154,12 +149,19 @@ def runtime(base, adapter=None, training=False, rank=8):
         model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank*2,
                     target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj)"))
     if training:
+        for parameter in model.parameters():
+            if parameter.requires_grad:
+                parameter.data = parameter.data.float()
         model.config.use_cache = False
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     return model, processor, device
 
 
 def train(args, rows):
+    return run_adaptive(vision_footprint(args.base), lambda plan: train_attempt(args, rows, plan))
+
+
+def train_attempt(args, rows, plan):
     import torch
     from .vision_validation import base_snapshot, data_snapshot, adapter_snapshot, verify_candidate
     torch.manual_seed(args.seed)
@@ -169,12 +171,12 @@ def train(args, rows):
     if args.parent:
         verify_candidate(args.parent, base_files)
         parent_files = adapter_snapshot(args.parent)
-    model, processor, device = runtime(args.base, args.parent, True)
+    model, processor, device = runtime(args.base, args.parent, True, plan=plan)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
     from .vision_eval import compare, measure
     holdout = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["holdout"]]
     before = measure(model, holdout, device)
-    losses = fit(model, batches, args.steps, device, args.seed)
+    losses = fit(model, batches, args.steps, device, args.seed, plan=plan)
     validation = compare(before, measure(model, holdout, device))
     if (base_files != base_snapshot(args.base) or data_files != data_snapshot(args.manifest, rows)
             or (args.parent and parent_files != adapter_snapshot(args.parent))):
@@ -190,6 +192,7 @@ def train(args, rows):
                 "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
                 "train": len(rows["train"]), "holdout": len(rows["holdout"])}
         meta["validation"] = validation
+        meta["training_policy"] = plan.status()
         meta.update(base_snapshot=base_files, data_snapshot=data_files, parent_snapshot=parent_files,
                     adapter_snapshot=adapter_snapshot(stage))
         meta["weights_sha256"] = meta["adapter_snapshot"]["adapter_model.safetensors"]

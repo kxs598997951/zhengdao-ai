@@ -6,6 +6,7 @@ import http.client
 import json
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
 import sys
@@ -13,9 +14,12 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+from urllib.parse import urlsplit
 import zipfile
 
 ROOT=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(ROOT/"scripts"))
+from download_progress import Progress, amount, open_url, sources
 RELEASE="b13509"
 RUNTIMES={
     ("Darwin","arm64"):("macos-arm64.tar.gz",17855456,"f74ac1ef6a936a72ed52b052b1c591a5ac4b015151e156dab7533e1f475aa8ec"),
@@ -46,46 +50,68 @@ def download(dst,url,size,sha,offline=False):
         raise ValueError(f"本地模型缺少或校验不通过：{dst.name}")
     dst.parent.mkdir(exist_ok=True,parents=True)
     part=dst.with_name(dst.name+".part")
-    for attempt in range(3):
+    routes=sources(url)
+    attempts=max(6,3*len(routes))
+    for attempt in range(attempts):
+        source=routes[attempt%len(routes)]
+        host=urlsplit(source).hostname
         try:
             offset=part.stat().st_size if part.exists() else 0
             if offset>size or (offset==size and not check(part,size,sha)):
+                print("未完成文件校验不符，只重下当前文件。",flush=True)
                 part.unlink()
                 offset=0
             if offset<size:
-                request=urllib.request.Request(url,headers={"Range":f"bytes={offset}-"} if offset else {})
-                with urllib.request.urlopen(request,timeout=90) as resp:
-                    if offset:
-                        expected=f"bytes {offset}-"
-                        if resp.status!=206:
-                            # Servers ignoring Range must restart, never append full data.
+                if shutil.disk_usage(dst.parent).free < size-offset:
+                    raise OSError("磁盘空间不足，无法完成当前文件。")
+                print(f"连接 {host}（尝试 {attempt+1}/{attempts}）：{dst.name}，"
+                      f"已保留 {amount(offset)} / {amount(size)}，最长等待 30 秒。",flush=True)
+                request=urllib.request.Request(source,headers={"Accept-Encoding":"identity",
+                    **({"Range":f"bytes={offset}-"} if offset else {})})
+                with open_url(request,timeout=30) as resp:
+                    if resp.status==206:
+                        match=re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",resp.headers.get("Content-Range",""))
+                        if not match or tuple(map(int,match.groups()))!=(offset,size-1,size):
+                            raise ValueError("服务端返回了错误的断点位置或文件大小。")
+                    elif resp.status==200:
+                        if offset:
+                            if attempt<len(routes):
+                                raise ValueError("当前源不支持断点续传，先尝试其他下载源。")
+                            print("可用源仍不支持断点续传；仅此文件从头下载。",flush=True)
                             offset=0
-                        elif not resp.headers.get("Content-Range","").startswith(expected):
-                            raise ValueError("服务端返回了错误的断点位置。")
+                            if shutil.disk_usage(dst.parent).free+part.stat().st_size<size:
+                                raise OSError("磁盘空间不足，无法重下当前文件。")
+                    else:
+                        raise ValueError(f"意外 HTTP 状态 {resp.status}")
+                    length=resp.headers.get("Content-Length")
+                    if length is not None and int(length)!=size-offset:
+                        raise ValueError("服务端文件长度与锁定清单不一致。")
                     total=offset
-                    last=0.0
-                    print(f"下载 {dst.name}：{offset/1024**2:.1f}/{size/1024**2:.1f} MiB",flush=True)
+                    progress=Progress(dst.name,size,offset)
                     with part.open("ab" if offset else "wb") as f:
-                        while chunk:=resp.read(1024*1024):
-                            total+=len(chunk)
-                            if total>size:
+                        read=getattr(resp,"read1",resp.read)
+                        while chunk:=read(256*1024):
+                            if total+len(chunk)>size:
                                 raise ValueError("返回文件大于锁定大小。")
                             f.write(chunk)
-                            if time.monotonic()-last>15:
-                                print(f"  {total/size:.1%} ({total/1024**2:.1f} MiB)",flush=True)
-                                last=time.monotonic()
+                            total+=len(chunk)
+                            progress.emit(total)
                     if total!=size:
-                        raise OSError("下载未完成，下次从断点继续。")
+                        raise OSError("连接中断，已保留收到的数据。")
+            print(f"正在校验 {dst.name}（{amount(size)}）…",flush=True)
             if not check(part,size,sha):
                 part.unlink(missing_ok=True)
-                raise ValueError("文件大小或摘要与锁定版本不一致。")
+                raise ValueError("文件大小或摘要与锁定版本不一致，只重下当前文件。")
             part.replace(dst)
             print(f"已校验 {dst.name}",flush=True)
             return
-        except (OSError,ValueError, http.client.HTTPException):
-            if attempt==2:
+        except (OSError,ValueError,http.client.HTTPException) as exc:
+            if attempt+1==attempts:
+                print(f"下载未完成：{dst.name}。已完成的其他文件和可用断点均保留；重新启动即可继续。",flush=True)
                 raise
-            time.sleep(2**attempt)
+            delay=min(2**(attempt//len(routes)),8)
+            print(f"下载失败（{host}）：{exc}；{delay} 秒后自动换源/重试。",flush=True)
+            time.sleep(delay)
 
 def install_runtime(models,offline=False):
     system=platform.system(); arch=platform.machine().lower()
@@ -180,7 +206,16 @@ def training_weights(models,offline=False):
     if offline:
         raise ValueError("缺少原始 Qwen 训练权重清单。")
     from huggingface_hub import HfApi
-    info=HfApi().model_info(TRAIN_REPO,revision=TRAIN_REV,files_metadata=True,token=False)
+    for attempt in range(4):
+        print(f"从官方获取固定训练模型清单（{attempt+1}/4）；不使用镜像提供的校验摘要。",flush=True)
+        try:
+            info=HfApi(endpoint="https://huggingface.co").model_info(
+                TRAIN_REPO,revision=TRAIN_REV,files_metadata=True,token=False,timeout=25)
+            break
+        except (OSError,ValueError) as exc:
+            if attempt==3: raise
+            print(f"获取清单失败：{exc}；稍后自动重试。",flush=True)
+            time.sleep(2**attempt)
     if info.sha!=TRAIN_REV:
         raise ValueError("训练权重来源版本不匹配。")
     rows=[]
@@ -218,15 +253,27 @@ def additional_bytes(models,rows):
     return remaining
 
 
-def prepare(models,quality=True,training=True,offline=False):
-    models.mkdir(parents=True,exist_ok=True)
-    rows=weights_for(models,quality,training,offline)
+def prepare_group(models,rows,label,offline=False):
+    total=sum(row[4] for row in rows)
     needed=additional_bytes(models,rows)
+    print(f"{label}：{len(rows)} 个文件，合计 {amount(total)}，预计仍需下载 {amount(needed)}（校验后确认）。",flush=True)
     if not offline and needed and shutil.disk_usage(models).free < needed+1024**3:
         raise ValueError(f"磁盘空间不足，仍需至少 {needed/1024**3+1:.1f} GiB 空闲空间（不含训练输出）。")
-    for group,repo,rev,name,size,sha in rows:
+    done=0
+    for index,(group,repo,rev,name,size,sha) in enumerate(rows,1):
+        print(f"\n[{label} {index}/{len(rows)}] {group}/{name} | 已校验 {amount(done)} / {amount(total)}",flush=True)
         download(models/group/name,f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true",size,sha,offline)
+        done+=size
+    print(f"{label}：{len(rows)}/{len(rows)} 已校验，{amount(done)} / {amount(total)}",flush=True)
+
+def prepare(models,quality=True,training=True,offline=False):
+    models.mkdir(parents=True,exist_ok=True)
+    # Do not let a missing training metadata request block inference downloads.
+    prepare_group(models,weights_for(models,quality,False,offline),"推理模型",offline)
+    print("\n[本地视觉运行时]",flush=True)
     install_runtime(models,offline)
+    if training:
+        prepare_group(models,training_weights(models,offline),"训练模型",offline)
     (models/".full-ready").write_text(RELEASE+"\n")
     if quality:
         (models/".quality-ready").write_text(RELEASE+"\n")

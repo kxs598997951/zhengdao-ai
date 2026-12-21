@@ -3,6 +3,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 from pathlib import Path
+import os
 import tempfile
 import threading
 import unittest
@@ -65,7 +66,8 @@ class ProvisionTests(unittest.TestCase):
     def test_server_ignores_range(self):
         Handler.ignore_range=True
         self.dst.with_name("weights.part").write_bytes(PAYLOAD[:123])
-        assets.download(self.dst,self.url,len(PAYLOAD),self.sha)
+        with patch.object(assets.time,"sleep"):
+            assets.download(self.dst,self.url,len(PAYLOAD),self.sha)
         self.assertEqual(self.dst.read_bytes(),PAYLOAD)
     def test_corrupt_weight_never_accepted(self):
         with patch.object(assets.time,"sleep"):
@@ -91,7 +93,7 @@ class ProvisionTests(unittest.TestCase):
         with patch.object(bootstrap,"nvidia_present",return_value=False),patch.object(bootstrap.platform,"system",return_value="Darwin"),patch.object(bootstrap.platform,"machine",return_value="arm64"):
             self.assertEqual(bootstrap.backend(),"mps")
     def test_one_entry_prepares_both_inference_and_training(self):
-        with patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies") as deps,patch.object(bootstrap,"assets_module") as asset:
+        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies") as deps,patch.object(bootstrap,"assets_module") as asset:
             bootstrap.main(["--prepare-only","--offline"])
             deps.assert_called_once_with("cpu",True)
             asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=True,offline=True)

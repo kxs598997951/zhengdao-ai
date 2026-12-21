@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"scripts"))
 from zhengdao import __version__
+from download_progress import Progress, PYPI, PYPI_MIRROR, mirrors_enabled, package_env
 
 PY=sys.executable
 TOOLS=ROOT/".bootstrap"
@@ -27,11 +29,100 @@ def run(args, *, env=None):
     with subprocess.Popen([str(a) for a in args],cwd=ROOT,env=env,stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",
                           bufsize=1) as process:
+        progress=None
+        label="Python 软件包"
         for line in process.stdout:
-            print(line,end="",flush=True)
+            if line.lstrip().startswith("Downloading "):
+                label=line.strip().split(" ",1)[1]
+                progress=None
+            match=re.fullmatch(r"Progress (\d+) of (\d+)\s*",line)
+            if match:
+                current,total=map(int,match.groups())
+                if progress is None or current<progress.offset or total!=progress.total:
+                    progress=Progress(label,total,current)
+                progress.emit(current)
+            else:
+                print(line,end="",flush=True)
         code=process.wait()
     if code:
         raise subprocess.CalledProcessError(code,args)
+
+def configure_storage():
+    # Scope changes to this process tree, never change machine/user settings.
+    cache=TOOLS/"cache"
+    paths={"PIP_CACHE_DIR":cache/"pip","HF_HOME":cache/"huggingface",
+           "HF_HUB_CACHE":cache/"huggingface"/"hub","TORCH_HOME":cache/"torch",
+           "XDG_CACHE_HOME":cache,"TEMP":TOOLS/"temp","TMP":TOOLS/"temp",
+           "TMPDIR":TOOLS/"temp"}
+    for key,path in paths.items():
+        path.mkdir(parents=True,exist_ok=True)
+        os.environ[key]=str(path)
+    import tempfile
+    tempfile.tempdir=None
+    print(f"项目下载缓存及临时安装目录：{TOOLS}（不再使用默认 C 盘缓存）",flush=True)
+    print(f"项目盘可用空间：{shutil.disk_usage(ROOT).free/1024**3:.1f} GiB",flush=True)
+
+def pip_progress_mode():
+    # Older pip versions don't have raw progress. Check the local CLI, not the network.
+    try:
+        result=subprocess.run([PY,"-m","pip","install","--help"],cwd=ROOT,
+                              stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              text=True,encoding="utf-8",errors="replace",timeout=15)
+        section=result.stdout.partition("--progress-bar")[2].split("\n\n",1)[0][:600]
+        return "raw" if re.search(r"\braw\b",section) else "on"
+    except (OSError,subprocess.SubprocessError):
+        return "on"
+
+def install_packages(cmd,requirements,indices,wheel_mirror=None):
+    mode=pip_progress_mode()
+    # The official PyTorch index stays separate from general PyPI. No mixed indexes.
+    attempts=max(3,len(indices)*2)
+    for attempt in range(attempts):
+        index=indices[attempt%len(indices)]
+        use_wheel_mirror=wheel_mirror is not None and index==PYPI_MIRROR
+        env=package_env(direct=index==PYPI_MIRROR)
+        # Force install source only for this invocation, preventing a global extra-index
+        # from overriding the selected source or substituting a CPU torch build.
+        env.pop("PIP_EXTRA_INDEX_URL",None)
+        env.pop("PIP_NO_INDEX",None)
+        env.pop("PIP_FIND_LINKS",None)
+        env.pop("PIP_TRUSTED_HOST",None)
+        env["PIP_CONFIG_FILE"]=os.devnull
+        env["PYTHONUNBUFFERED"]="1"
+        print(f"Python 依赖下载源：{index}（{attempt+1}/{attempts}）",flush=True)
+        args=cmd+["--index-url",index,"--progress-bar",mode,"--timeout","30","--retries","3",
+                  "--log",str(ROOT/"logs"/"pip-install.log")]
+        if use_wheel_mirror:
+            # Exact CUDA build on a known cloud mirror; dependencies from TUNA.
+            print(f"PyTorch wheel mirror: {wheel_mirror}",flush=True)
+            args+=["--find-links",wheel_mirror]
+        args+=requirements
+        try:
+            if mode=="raw":
+                run(args,env=env)
+            else:
+                # A real console is needed by older pip's Rich renderer.
+                # Keep its own --log for diagnostics rather than buffering its progress.
+                print("使用本地 pip 原生实时进度。",flush=True)
+                run_native(args,env=env)
+            return
+        except subprocess.CalledProcessError:
+            if attempt+1==attempts: raise
+            import time
+            print("依赖未安装完成，自动换源/重试；已安装包继续复用。",flush=True)
+            time.sleep(min(2**attempt,8))
+
+def run_native(args,env=None):
+    print("+",subprocess.list2cmdline([str(a) for a in args]),flush=True)
+    tty=None
+    if os.name!="nt":
+        try: tty=open("/dev/tty","w")
+        except OSError: pass
+    try:
+        subprocess.run([str(a) for a in args],cwd=ROOT,env=env,check=True,
+                       stdout=tty,stderr=tty)
+    finally:
+        if tty: tty.close()
 
 def check(args):
     return subprocess.run([str(a) for a in args],cwd=ROOT,stdout=subprocess.DEVNULL,
@@ -113,20 +204,23 @@ def install_dependencies(kind,offline=False):
             raise RuntimeError("请通过统一启动入口创建项目虚拟环境；不修改系统 Python。")
         cmd=[PY,"-m","pip","install","--disable-pip-version-check","--only-binary=:all:"]
         if not torch_ok:
-            if shutil.disk_usage(ROOT).free<4*1024**3:
-                raise RuntimeError("PyTorch 缺失或不兼容，安装前至少预留 4 GiB；实际需求视构建与缓存而定。")
+            if shutil.disk_usage(ROOT).free<10*1024**3:
+                raise RuntimeError("PyTorch 缺失或不兼容，安装前至少预留 10 GiB；实际需求视构建与缓存而定。")
             if kind=="cuda":
                 # Explicit vendor wheel. No force reinstall or indiscriminate upgrade.
-                run(cmd+["--index-url","https://download.pytorch.org/whl/cu128","torch==2.8.0+cu128"])
+                install_packages(cmd,["torch==2.8.0+cu128"],
+                    [PYPI_MIRROR,"https://download.pytorch.org/whl/cu128"] if mirrors_enabled()
+                    else ["https://download.pytorch.org/whl/cu128"],
+                    wheel_mirror="https://mirrors.aliyun.com/pytorch-wheels/cu128/")
             elif kind=="cpu" and platform.system()!="Darwin":
-                run(cmd+["--index-url","https://download.pytorch.org/whl/cpu","torch==2.8.0+cpu"])
+                install_packages(cmd,["torch==2.8.0+cpu"],["https://download.pytorch.org/whl/cpu"])
             else:
-                run(cmd+["torch==2.8.0"])
+                install_packages(cmd,["torch==2.8.0"],[PYPI_MIRROR,PYPI] if mirrors_enabled() else [PYPI])
         # Check again after the accelerator wheel has brought its own dependencies.
         remaining=dependency_problems()
         if remaining:
             print("仅补齐项目清单中不满足的依赖；已兼容的包由 pip 复用。",flush=True)
-            run(cmd+["-r","requirements-quality.txt"])
+            install_packages(cmd,["-r","requirements-quality.txt"],[PYPI_MIRROR,PYPI] if mirrors_enabled() else [PYPI])
         remaining=dependency_problems()
         if remaining:
             raise RuntimeError("安装后仍有依赖冲突："+ "; ".join(remaining))
@@ -183,6 +277,8 @@ def main(argv=None):
     args,serve_args=parser.parse_known_args(argv)
     print(f"正道的光 AI V{__version__}",flush=True)
     TOOLS.mkdir(exist_ok=True)
+    (ROOT/"logs").mkdir(exist_ok=True)
+    configure_storage()
     models=ROOT/"models"
     models.mkdir(exist_ok=True)
     # Prevent concurrent writers during model/dependency preparation.

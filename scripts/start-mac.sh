@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p logs
+mkdir -p logs .bootstrap/temp .bootstrap/cache/pip .bootstrap/python .bootstrap/uv-cache
+# Keep the original terminal for native progress renderers even while tee logs stdout.
+exec 3>&1 4>&2
 (
   set -euo pipefail
   case "$(uname -s)/$(uname -m)" in
@@ -14,6 +16,13 @@ mkdir -p logs
     *) echo "This installer supports Apple Silicon macOS and Linux x64."; exit 1 ;;
   esac
   export PYTHONUTF8=1 PYTHONUNBUFFERED=1
+  export TEMP="$PWD/.bootstrap/temp" TMP="$PWD/.bootstrap/temp" TMPDIR="$PWD/.bootstrap/temp"
+  export PIP_CACHE_DIR="$PWD/.bootstrap/cache/pip"
+  export UV_PYTHON_INSTALL_DIR="$PWD/.bootstrap/python" UV_CACHE_DIR="$PWD/.bootstrap/uv-cache"
+  export UV_HTTP_TIMEOUT=30 UV_HTTP_RETRIES=3 UV_CONCURRENT_DOWNLOADS=1
+  unset UV_NO_PROGRESS
+  echo "Project cache/temp: $PWD/.bootstrap"
+
   backup_venv() {
     if [ -e .venv ]; then
       mv .venv ".venv-backup-$(date +%Y%m%d-%H%M%S)-$$-${RANDOM}"
@@ -84,8 +93,28 @@ mkdir -p logs
         archive=".bootstrap/uv-0.9.18-$target.tar.gz"
         verify() { [ -f "$archive" ] && [ "$(shasum -a 256 "$archive" | awk '{print $1}')" = "$sha" ]; }
         if ! verify; then
-          curl --fail --location --retry 3 --connect-timeout 20 --output "$archive.part" "https://github.com/astral-sh/uv/releases/download/0.9.18/uv-$target.tar.gz"
-          [ "$(shasum -a 256 "$archive.part" | awk '{print $1}')" = "$sha" ] || { echo "uv archive checksum mismatch"; exit 1; }
+          origin="https://github.com/astral-sh/uv/releases/download/0.9.18/uv-$target.tar.gz"
+          mirror="https://mirrors.ustc.edu.cn/github-release/astral-sh/uv/0.9.18/uv-$target.tar.gz"
+          verified=0
+          for i in 0 1 2 3 4 5; do
+            if [ -f "$archive.part" ] && [ "$(shasum -a 256 "$archive.part" | awk '{print $1}')" = "$sha" ]; then verified=1; break; fi
+            source="$origin"
+            proxy_args=()
+            if [ "${ZHENGDAO_OFFICIAL_ONLY:-}" != 1 ] && [ $((i%2)) -eq 0 ]; then
+              source="$mirror"; proxy_args=(--noproxy mirrors.ustc.edu.cn)
+            fi
+            echo "Downloading uv ($((i+1))/6): $source"
+            if curl --fail --location --progress-bar --connect-timeout 20 --speed-limit 1024 --speed-time 30 --continue-at - "${proxy_args[@]+"${proxy_args[@]}"}" --output "$archive.part" "$source" 2>&4; then
+              if [ "$(shasum -a 256 "$archive.part" | awk '{print $1}')" = "$sha" ]; then verified=1; break; fi
+              rm -f "$archive.part"
+            else
+              result=$?
+              if [ "$result" -eq 33 ] && [ "$i" -ge 1 ]; then rm -f "$archive.part"; fi
+            fi
+            echo "uv download incomplete; switching source/retrying."
+            sleep 2
+          done
+          [ "$verified" -eq 1 ] || { echo "uv archive download/checksum failed; existing data preserved."; exit 1; }
           mv "$archive.part" "$archive"
         fi
         stage="$(mktemp -d .bootstrap/extract-XXXXXX)"
@@ -95,8 +124,27 @@ mkdir -p logs
         uv="$PWD/.bootstrap/uv"
       fi
       export UV_PYTHON_INSTALL_DIR="$PWD/.bootstrap/python" UV_CACHE_DIR="$PWD/.bootstrap/uv-cache"
-      "$uv" venv --seed --python 3.12 --managed-python .venv
-      project_ready
+      python_ready=0
+      for i in 0 1 2 3; do
+        if [ "${ZHENGDAO_OFFICIAL_ONLY:-}" != 1 ] && [ $((i%2)) -eq 0 ]; then
+          export UV_PYTHON_INSTALL_MIRROR="https://mirrors.ustc.edu.cn/github-release/astral-sh/python-build-standalone/"
+        else unset UV_PYTHON_INSTALL_MIRROR; fi
+        echo "Preparing Python 3.12 ($((i+1))/4); download progress follows."
+        if "$uv" python install 3.12 --no-bin >&3 2>&4; then python_ready=1; break; fi
+        sleep 2
+      done
+      [ "$python_ready" -eq 1 ] || { echo "Python download failed after retries; project data preserved."; exit 1; }
+      for i in 0 1 2 3; do
+        index="https://pypi.org/simple"
+        if [ "${ZHENGDAO_OFFICIAL_ONLY:-}" != 1 ] && [ $((i%2)) -eq 0 ]; then
+          index="https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
+        fi
+        echo "Preparing project pip ($((i+1))/4): $index"
+        if "$uv" venv --seed --python 3.12 --managed-python --index-url "$index" .venv >&3 2>&4 && project_ready; then ready=1; break; fi
+        backup_venv
+        sleep 2
+      done
+      [ "$ready" -eq 1 ] || { echo "Python environment preparation failed."; exit 1; }
     fi
   fi
   while [ "${1:-}" = --quality ] || [ "${1:-}" = --full ]; do shift; done

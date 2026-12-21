@@ -37,7 +37,10 @@ def check(file,size,sha):
 
 
 def download(dst,url,size,sha,offline=False):
+    if dst.is_file() and dst.stat().st_size==size:
+        print(f"检查本地文件 {dst.name}（校验完整性，不下载）",flush=True)
     if check(dst,size,sha):
+        print(f"复用 {dst.name}",flush=True)
         return
     if offline:
         raise ValueError(f"本地模型缺少或校验不通过：{dst.name}")
@@ -92,7 +95,6 @@ def install_runtime(models,offline=False):
     variant,size,sha=info
     name=f"llama-{RELEASE}-bin-{variant}"
     archive=models/"runtime-cache"/name
-    download(archive,f"https://github.com/ggml-org/llama.cpp/releases/download/{RELEASE}/{name}",size,sha,offline)
     dst=models/"runtime"
     binary="llama-server.exe" if system=="Windows" else "llama-server"
     stamp=dst/".runtime-archive-sha256"
@@ -101,9 +103,13 @@ def install_runtime(models,offline=False):
             tag,exe_hash=stamp.read_text().strip().split()
             with (dst/binary).open("rb") as f:
                 if tag==sha and hashlib.file_digest(f,"sha256").hexdigest()==exe_hash:
+                    # The runtime is already unpacked and verified. Do not
+                    # download its archive merely because the cache was removed.
+                    print("复用已验证的本地 llama.cpp 运行时。",flush=True)
                     return
         except (ValueError,OSError):
             pass
+    download(archive,f"https://github.com/ggml-org/llama.cpp/releases/download/{RELEASE}/{name}",size,sha,offline)
     # Verified public archive. Isolate extraction and disallow escaping links or special files.
     with tempfile.TemporaryDirectory(dir=models,prefix=".llama-") as tmp_raw:
         temp=Path(tmp_raw)
@@ -216,7 +222,7 @@ def prepare(models,quality=True,training=True,offline=False):
     models.mkdir(parents=True,exist_ok=True)
     rows=weights_for(models,quality,training,offline)
     needed=additional_bytes(models,rows)
-    if not offline and shutil.disk_usage(models).free < needed+1024**3:
+    if not offline and needed and shutil.disk_usage(models).free < needed+1024**3:
         raise ValueError(f"磁盘空间不足，仍需至少 {needed/1024**3+1:.1f} GiB 空闲空间（不含训练输出）。")
     for group,repo,rev,name,size,sha in rows:
         download(models/group/name,f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true",size,sha,offline)

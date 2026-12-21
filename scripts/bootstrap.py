@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 import hashlib
 import importlib.util
+from importlib import metadata
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import traceback
 
 ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT))
+sys.path.insert(0,str(ROOT/"scripts"))
 from zhengdao import __version__
 
 PY=sys.executable
@@ -53,7 +55,7 @@ def backend():
     return "cpu"
 
 def signature(kind):
-    h=hashlib.sha256(f"python=3.12;torch=2.8.0;backend={kind}".encode())
+    h=hashlib.sha256(f"python={sys.version_info.major}.{sys.version_info.minor};torch>=2.8,<3;backend={kind}".encode())
     for path in sorted(ROOT.glob("requirements*.txt")):
         h.update(path.name.encode())
         h.update(path.read_bytes())
@@ -66,40 +68,80 @@ PROBES={
     "cpu":"import torch; print(torch.ones(1).sum().item())",
 }
 
-def install_dependencies(kind,offline=False):
+def dependency_problems():
+    from dependency_check import read_requirements,problems
+    return problems(read_requirements(ROOT/"requirements-quality.txt"))
+
+def torch_compatible():
+    from dependency_check import Requirement,problems
+    # A missing transitive package is handled by regular dependency repair;
+    # the torch distribution itself need not be downloaded again.
+    try:
+        return Requirement("torch>=2.8,<3").specifier.contains(metadata.version("torch"),prereleases=False)
+    except metadata.PackageNotFoundError:
+        return False
+
+def torch_cuda_build():
+    # A CPU wheel must not be used for an NVIDIA setup. If import fails but
+    # metadata proves this is a CUDA wheel, repair dependencies without replacing it.
+    try:
+        version=metadata.version("torch")
+    except metadata.PackageNotFoundError:
+        return False
+    return check([PY,"-c","import torch; assert torch.version.cuda is not None"]) or "+cu" in version
+
+def record_dependencies(kind):
     stamp=TOOLS/"dependencies.json"
-    fingerprint=signature(kind)
-    try:
-        cached=json.loads(stamp.read_text())
-    except (OSError,ValueError):
-        cached={}
-    healthy=(cached.get("fingerprint")==fingerprint
-             and check([PY,"-c",IMPORTS]) and check([PY,"-m","pip","check"])
-             and check([PY,"-c",PROBES[kind]]))
-    if healthy:
-        print("环境检查通过，复用已安装依赖。",flush=True)
-        return
-    if offline:
-        raise RuntimeError("本机依赖尚未准备或硬件检测失败；首次启动需要联网。")
-    # A single known PyTorch version; install accelerator wheel from the vendor first.
-    cmd=[PY,"-m","pip","install","--disable-pip-version-check"]
-    if kind=="cuda":
-        run(cmd+["--index-url","https://download.pytorch.org/whl/cu128","torch==2.8.0+cu128"])
-    elif kind=="cpu" and platform.system()!="Darwin":
-        run(cmd+["--index-url","https://download.pytorch.org/whl/cpu","torch==2.8.0+cpu"])
+    tmp=stamp.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"fingerprint":signature(kind),"backend":kind,
+                              "python":sys.version.split()[0]}),encoding="utf-8")
+    tmp.replace(stamp)
+
+def install_dependencies(kind,offline=False):
+    # The previous stamp is only a record. Actual versions and runtime tests
+    # are authoritative, even on the first startup or after a software update.
+    problems=dependency_problems()
+    torch_ok=torch_compatible() and (kind!="cuda" or torch_cuda_build())
+    print(f"本地依赖检查：{len(problems)} 项缺失或版本不符；PyTorch 构建："
+          + ("兼容" if torch_ok else "需要补齐或更换"),flush=True)
+    for problem in problems:
+        print("  -",problem,flush=True)
+    if not torch_ok or problems:
+        if offline:
+            raise RuntimeError("离线检查未通过；仅缺失或不兼容的依赖需要安装。")
+        if sys.prefix==sys.base_prefix:
+            raise RuntimeError("请通过统一启动入口创建项目虚拟环境；不修改系统 Python。")
+        cmd=[PY,"-m","pip","install","--disable-pip-version-check","--only-binary=:all:"]
+        if not torch_ok:
+            if shutil.disk_usage(ROOT).free<4*1024**3:
+                raise RuntimeError("PyTorch 缺失或不兼容，安装前至少预留 4 GiB；实际需求视构建与缓存而定。")
+            if kind=="cuda":
+                # Explicit vendor wheel. No force reinstall or indiscriminate upgrade.
+                run(cmd+["--index-url","https://download.pytorch.org/whl/cu128","torch==2.8.0+cu128"])
+            elif kind=="cpu" and platform.system()!="Darwin":
+                run(cmd+["--index-url","https://download.pytorch.org/whl/cpu","torch==2.8.0+cpu"])
+            else:
+                run(cmd+["torch==2.8.0"])
+        # Check again after the accelerator wheel has brought its own dependencies.
+        remaining=dependency_problems()
+        if remaining:
+            print("仅补齐项目清单中不满足的依赖；已兼容的包由 pip 复用。",flush=True)
+            run(cmd+["-r","requirements-quality.txt"])
+        remaining=dependency_problems()
+        if remaining:
+            raise RuntimeError("安装后仍有依赖冲突："+ "; ".join(remaining))
     else:
-        run(cmd+["torch==2.8.0"])
-    run(cmd+["-r","requirements-quality.txt"])
-    run([PY,"-m","pip","check"])
-    run([PY,"-c",IMPORTS])
-    # A real kernel check, not just a driver/version string.
+        print("依赖版本已满足，无需联网安装。",flush=True)
+    # Versions alone are insufficient: check actual imports and accelerator kernel.
     try:
+        run([PY,"-c",IMPORTS])
         run([PY,"-c",PROBES[kind]])
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError("硬件运行检测失败。请查看日志；NVIDIA 显卡需要兼容 CUDA 12.8 的驱动，不能自动替换系统驱动。") from exc
-    tmp=stamp.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"fingerprint":fingerprint,"backend":kind}),encoding="utf-8")
-    tmp.replace(stamp)
+        raise RuntimeError("已检测到依赖或硬件运行异常；请查看上方具体错误。"
+                           "不会无差别重新下载整个环境；系统驱动需与当前 PyTorch 构建兼容。") from exc
+    record_dependencies(kind)
+    print("环境版本、导入及硬件运算检查通过。",flush=True)
+
 
 def assets_module():
     spec=importlib.util.spec_from_file_location("prepare_full",ROOT/"scripts"/"prepare-full.py")
@@ -145,10 +187,6 @@ def main(argv=None):
     models.mkdir(exist_ok=True)
     # Prevent concurrent writers during model/dependency preparation.
     with startup_lock(TOOLS/"startup.lock"):
-        if not (TOOLS/"dependencies.json").exists() and not args.offline:
-            # Initial rough bound; exact remaining model disk check follows installation.
-            if shutil.disk_usage(ROOT).free<10*1024**3:
-                raise RuntimeError("环境安装至少预留 10 GiB 空间；完整下载建议有 50 GiB 以上。")
         kind=backend()
         print("自动检测运行后端：",kind,flush=True)
         install_dependencies(kind,args.offline)

@@ -4,15 +4,7 @@
 
 ## 启动
 
-Windows x64 安装 Python 3.12、支持 CUDA 12.8 的 NVIDIA 驱动。在仓库目录双击「高质量修图.cmd」，或运行以下 PowerShell 命令。
-
-```powershell
-.\scripts\start-windows.ps1 -Quality
-```
-
-脚本安装 PyTorch 2.8.0 的 cu128 包并实际运行一次 CUDA 张量运算。已有基础模式虚拟环境的，首次使用此入口会更新其中的 PyTorch。请预留约 30 GiB 磁盘空间供下载、缓存和安装。高质量权重新增约 11.85 GiB，连同基础完整模式共约 16.04 GiB，另需运行时和 Python 依赖。首次准备需联网，下载后按固定大小和 SHA-256 校验。中断后可重跑，已通过校验的文件会复用。双击启动器在准备完成后直接离线启动。
-
-Apple Silicon 使用 ARM64 Python 3.12+ 和 `sh scripts/start-mac.sh --quality`。该路径会检查 MPS 张量运算。Metal 路径仍需实机验证。内存不足的 M2 可以手动选用 `--full` 基础模式。已安装后可用 `.venv/bin/python -m zhengdao.app serve --open` 直接启动。Windows 对应解释器为 `.venv\Scripts\python.exe`。
+V0.1.2 起不再有独立高质量启动器。Windows 双击「启动正道的光AI.cmd」，Apple Silicon 双击「启动正道的光AI.command」。所有依赖、基础模型、高质量模型、训练原始权重由同一个安装器准备，并进行实际硬件张量测试和文件校验。首次需要联网并建议预留至少 50 GiB；驱动、网络等系统级故障会向用户报告。详细步骤和限制见 [统一部署](DEPLOY.md)。
 
 模型清单见 [quality.lock.json](../quality.lock.json)。[Qwen3-VL-8B Instruct GGUF](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) 使用 Q4_K_M 和 Q8_0 视觉投影，遵循 Apache 2.0。[SDXL Inpainting 0.1](https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1) 使用 FP16 专用九通道权重，使用和分发请遵循模型页的 OpenRAIL++ 许可。保留原有 SD 1.5 检查器。独立 SDXL 管线没有相同的检查器。
 
@@ -51,3 +43,4 @@ python tests/check_quality_browser.py
 ```
 
 浏览器测试需要 Node、Playwright 和 Chromium，可通过 CHROME_BIN 指定浏览器。测试使用合成图和可控的视觉、生成替身来检查交互、重试、下载和认可保存。单元测试使用随机初始化的小型九通道 UNet 在 CPU 上执行真实 LoRA 梯度更新、保存和重新加载。该结果只验证训练机制。完整 8B 和 SDXL 权重的中文理解、视觉质量、速度、峰值显存、Windows NVIDIA 及 Mac MPS 尚待实机验收。
+

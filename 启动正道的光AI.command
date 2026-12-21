@@ -1,7 +1,9 @@
-#!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-if [ -f models/.full-ready ]; then
-  exec sh scripts/start-mac.sh
+#!/bin/bash
+cd "$(dirname "$0")" || exit 1
+bash scripts/start-mac.sh "$@"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '\nStartup failed. See logs/startup-mac.log and logs/bootstrap.log.\nPress Enter to close.'
+  read -r _ || true
 fi
-sh scripts/start-mac.sh --full
+exit "$rc"

@@ -28,7 +28,7 @@ class Studio:
     def status(self):
         state = {"ready": False, "lora": bool(self.adapter), "adapter_mode": self.adapter_mode}
         if not self.editor:
-            return dict(state, message="未安装高质量模型。Windows 使用 -Quality，Mac 使用 --quality。")
+            return dict(state, message="未安装高质量模型。请重新双击统一启动程序。")
         try:
             resources = probe()
             state["hardware"] = resources.status()
@@ -52,7 +52,7 @@ class Studio:
             fmt = req.get("format", "png")
             return handler.send(200, encode(item.result, fmt), "image/png" if fmt == "png" else "image/jpeg")
         if not self.editor:
-            raise ValueError("未安装 Qwen3-VL 8B 和 SDXL 专用修补模型，请使用高质量模式准备。")
+            raise ValueError("未安装 Qwen3-VL 8B 和 SDXL 专用修补模型，请重新双击统一启动程序准备资源。")
         store.forget()
         if handler.server.diffusion:
             handler.server.diffusion.release()
@@ -73,3 +73,4 @@ class Studio:
         outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter), adapter_mode=self.adapter_mode,
                               model="SDXL inpainting 0.1", vision="Qwen3-VL-8B Q4_K_M")
         return handler.data({"ticket": store.remember(outcome), "report": outcome.report})
+

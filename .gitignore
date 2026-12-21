@@ -232,3 +232,23 @@ config.local.json
 *.safetensors
 *.ckpt
 .cache-work/
+
+
+# Local bootstrap, logs and photographic training data (never publish).
+.bootstrap/
+.venv-backup-*/
+logs/
+local-data/
+training-data/
+*.part
+.zhengdao-ai/
+*.gguf
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.nef
+*.cr2
+*.cr3
+*.dng
+*.raw

@@ -1,6 +1,6 @@
 # 理解模型学习（候选实现，尚未验收）
 
-本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；沿用 requirements-quality.txt。现共用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，按本地权重大小与实时资源尝试 CUDA、MPS 或 CPU，不自动换较小模型。真实模型兼容性仍未验收。
+本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；V0.1.2 统一启动器自动准备至 models/qwen-original（固定 8B Instruct 提交），沿用 requirements-quality.txt。现共用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，按本地权重大小与实时资源尝试 CUDA、MPS 或 CPU，不自动换较小模型。真实模型兼容性仍未验收。
 
 ## 数据与命令
 
@@ -27,3 +27,4 @@
 相同留出样本分别运行原始模型与适配器模型（贪心生成，不随机采样）。保留 vision_eval.py 的助手 token 损失对比，另记录生成回答 JSON 格式、规划操作准确性、复核三项布尔值准确性及评分绝对误差。默认每任务至少 20 条、两组；所有候选 JSON 合法、两类任务控制字段不退步且至少一类进步才通过结构化初筛。不评定自由文本语义、照片修复效果或统计显著性；即使初筛通过也不自动启用权重。报告保存在本地。
 
 第二次本地隔离测试新增三项通过（指纹变化拒绝、严格类型、成对控制字段对照及不自动批准），合计 7 项；真实 Qwen 前后推理尚未执行。基础模型文件清单限定为平铺 Hugging Face 格式，近重复及并发文件修改仍需进一步强化。
+

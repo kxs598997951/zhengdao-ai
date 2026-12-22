@@ -10,6 +10,7 @@ import numpy as np
 
 from .core import bounds, load_image_file, load_mask
 from .hardware import release
+from .train_memory import verify_lora_update, optimizer_for
 from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
 from .training_schedule import epoch_indices, training_budget, LatentCache
@@ -77,7 +78,7 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     params = [p for p in unet.parameters() if p.requires_grad]
     for param in params:
         param.data = param.data.float()
-    optimizer = torch.optim.AdamW(params, lr=5e-5, weight_decay=0.01)
+    optimizer = optimizer_for(params)
     losses = checkpoint.restore(unet, optimizer) if checkpoint else []
     for step, index in enumerate(epoch_indices(len(samples), steps, seed)):
         if step < len(losses):
@@ -100,12 +101,14 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
         losses.append(loss.item())
+        optimizer.zero_grad(set_to_none=True)
+        del prediction, loss, model_input, noisy, noise, t, target, visible, mask, embedding, pooled, times
         if checkpoint:
             checkpoint.maybe_save(unet, optimizer, losses, plan.status() if plan else None)
         print(f"{step+1}/{steps} loss={losses[-1]:.6f}", flush=True)
-    weights = convert_state_dict_to_diffusers(get_peft_model_state_dict(unet))
-    if not any("lora.up" in k and v.count_nonzero().item() for k, v in weights.items()):
-        raise ValueError("没有检测到有效的 LoRA 更新。")
+    peft_weights = get_peft_model_state_dict(unet)
+    verify_lora_update(peft_weights)
+    weights = convert_state_dict_to_diffusers(peft_weights)
     output.mkdir(parents=True, exist_ok=False)
     StableDiffusionXLInpaintPipeline.save_lora_weights(output, unet_lora_layers=weights, safe_serialization=True)
     return losses

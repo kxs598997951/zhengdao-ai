@@ -1,14 +1,16 @@
 """Sequential local training entry point; preserve corpus resolution and model identity."""
 import json
+import os
+from .checkpoint import tree_snapshot, fingerprint
 import subprocess
 import sys
 from pathlib import Path
 from .learning_corpus import files
 
 
-def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None):
+def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None, accumulation=4, resume=False):
     corpus, models, vision_base, output = map(lambda p: Path(p).resolve(), (corpus, models, vision_base, output))
-    if output.exists() or corpus in output.parents or output in corpus.parents:
+    if (output.exists() and not resume) or corpus in output.parents or output in corpus.parents:
         raise ValueError('训练输出必须是独立的新目录')
     if type(epochs) is not int or not 1 <= epochs <= 100:
         raise ValueError('训练轮次无效')
@@ -26,19 +28,35 @@ def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_pa
         raise ValueError('缺少视觉或生成训练/留出数据')
     v = [sys.executable,'-m','zhengdao.vision_learning','--base',str(vision_base),'--manifest',str(corpus/'vision'/'dataset.jsonl'),'--output',str(output/'vision'),'--epochs',str(epochs)]
     g = [sys.executable,'-m','zhengdao.train','--models',str(models),'--corpus',str(corpus/'generation'),'--output',str(output/'generation'),'--epochs',str(epochs),'--side',str(side)]
+    if type(accumulation) is not int or not 1<=accumulation<=64: raise ValueError('梯度累积参数错误')
+    for cmd in (v,g): cmd.extend(['--accumulation',str(accumulation)])
     if nf4: v.append('--nf4')
     if vision_parent: v.extend(['--parent',str(Path(vision_parent).resolve())])
     if generation_parent: g.extend(['--parent',str(Path(generation_parent).resolve())])
     return v,g
 
 
-def run(corpus, models, vision_base, output, *, runner=subprocess.run, **options):
-    v,g = commands(corpus,models,vision_base,output,**options)
+def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=False, **options):
+    v,g = commands(corpus,models,vision_base,output,resume=resume,**options)
     output=Path(output).resolve()
-    output.mkdir(parents=True,exist_ok=False)
+    identity=dict(commands=[v,g],corpus=fingerprint(Path(corpus)/'manifest.json'),
+                  vision=tree_snapshot(vision_base),generation=tree_snapshot(Path(models)/'sdxl'),
+                  parents={k:tree_snapshot(options[k]) for k in ('vision_parent','generation_parent') if options.get(k)})
+    journal=output/'job.json'
+    if resume:
+        if json.loads(journal.read_text(encoding='utf-8'))!=identity:
+            raise ValueError('恢复任务配置或权重已变化')
+    else:
+        output.mkdir(parents=True,exist_ok=False)
+        with journal.open('x',encoding='utf-8') as f:
+            json.dump(identity,f,ensure_ascii=False); f.flush(); os.fsync(f.fileno())
     for name,cmd in [('vision',v),('generation',g)]:
-        runner(cmd,check=True)
-        meta=json.loads((output/name/'training.json').read_text(encoding='utf-8'))
-        if meta.get('status')!='candidate_unverified' or not meta.get('parameter_evidence'):
+        folder=output/name
+        if not folder.exists():
+            runner(cmd,check=True)
+        meta=json.loads((folder/'training.json').read_text(encoding='utf-8'))
+        weight=folder/('adapter_model.safetensors' if name=='vision' else 'pytorch_lora_weights.safetensors')
+        expected=meta.get('weights_sha256' if name=='vision' else 'adapter_sha256')
+        if meta.get('status')!='candidate_unverified' or meta.get('parameter_evidence',{}).get('changed') is not True or not expected or fingerprint(weight)!=expected:
             raise ValueError('训练器未发布有效候选记录：'+name)
     return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}

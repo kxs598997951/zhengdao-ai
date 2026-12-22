@@ -11,6 +11,7 @@ from .adaptive_training import vision_footprint, run_adaptive
 from .checkpoint import Checkpoint, checkpoint_path, seed_step
 from .replay import snapshot, require_history
 from .training_schedule import epoch_indices
+from .accumulation import windows, updates
 from .semantic_tasks import TASKS, task_spec, validate_task_answer, validate_image_count
 
 
@@ -93,7 +94,7 @@ def assistant_batch(processor, row, max_tokens):
     return batch
 
 
-def fit(model, batches, steps, device, seed=42, plan=None, checkpoint=None):
+def fit(model, batches, steps, device, seed=42, plan=None, checkpoint=None, accumulation=1):
     import torch
     from contextlib import nullcontext
     params = [p for p in model.parameters() if p.requires_grad]
@@ -103,22 +104,26 @@ def fit(model, batches, steps, device, seed=42, plan=None, checkpoint=None):
     model.train()
     losses = checkpoint.restore(model, optimizer) if checkpoint else []
     changed = bool(losses)
-    for i, index in enumerate(epoch_indices(len(batches), steps, seed)):
+    for i, group in enumerate(windows(epoch_indices(len(batches), steps, seed), accumulation)):
         if i < len(losses):
             continue
-        seed_step(seed, i)
-        batch = {k: v.to(device) for k, v in batches[index]().items()}
         optimizer.zero_grad(set_to_none=True)
-        with plan.saved_tensors() if plan else nullcontext():
-            loss = model(**batch).loss
-            if not torch.isfinite(loss):
-                raise ValueError("非有限训练损失，禁止保存权重。")
-            loss.backward()
+        total = 0.0
+        for j, index in enumerate(group):
+            seed_step(seed, i*accumulation+j)
+            batch = {k: v.to(device) for k, v in batches[index]().items()}
+            with plan.saved_tensors() if plan else nullcontext():
+                loss = model(**batch).loss
+                if not torch.isfinite(loss):
+                    raise ValueError("非有限训练损失，禁止保存权重。")
+                (loss/len(group)).backward()
+            total += loss.item()/len(group)
+            del batch, loss
         norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         if norm.item() > 0:
             changed = True
         optimizer.step()
-        losses.append(loss.item())
+        losses.append(total)
         if checkpoint and changed:
             checkpoint.maybe_save(model, optimizer, losses, plan.status() if plan else None)
     if not changed:
@@ -170,7 +175,11 @@ def train(args, rows):
     if getattr(args, "nf4", False):
         from .vision_nf4 import select
         return train_attempt(args, rows, select(args.base))
-    return run_adaptive(vision_footprint(args.base), lambda plan: train_attempt(args, rows, plan))
+    from .vision_nf4 import select
+    def quantized():
+        return select(args.base)
+    return run_adaptive(vision_footprint(args.base), lambda plan: train_attempt(args, rows, plan),
+                        quantized=quantized)
 
 
 def train_attempt(args, rows, plan):
@@ -188,9 +197,9 @@ def train_attempt(args, rows, plan):
             raise ValueError("续训必须至少覆盖全部历史和新增训练样本一轮。")
         parent_files = adapter_snapshot(args.parent)
     identity = dict(kind="qwen3-vl", base=base_files, data=data_files, parent=parent_files,
-                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=1,
+                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=2, accumulation=args.accumulation,
                     quantization=getattr(plan,"quantization",None))
-    checkpoint = Checkpoint(checkpoint_path(args.output), identity, args.steps)
+    checkpoint = Checkpoint(checkpoint_path(args.output), identity, updates(args.steps,args.accumulation))
     model, processor, device = runtime(args.base, args.parent, True, plan=plan)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
     from .vision_eval import compare, measure
@@ -198,7 +207,7 @@ def train_attempt(args, rows, plan):
     from .parameter_evidence import parameter_digest, require_change
     initial_parameters = parameter_digest(model)
     before = measure(model, holdout, device)
-    losses = fit(model, batches, args.steps, device, args.seed, plan=plan, checkpoint=checkpoint)
+    losses = fit(model, batches, args.steps, device, args.seed, plan=plan, checkpoint=checkpoint, accumulation=args.accumulation)
     evidence = require_change(initial_parameters, parameter_digest(model))
     validation = compare(before, measure(model, holdout, device))
     if (base_files != base_snapshot(args.base) or data_files != data_snapshot(args.manifest, rows)
@@ -239,6 +248,7 @@ def main():
     budget.add_argument("--steps", type=int)
     budget.add_argument("--epochs", type=int, help="完整数据轮次，默认 1")
     p.add_argument("--nf4",action="store_true",help="实验性 CUDA NF4 QLoRA；先验证内核与资源")
+    p.add_argument("--accumulation", type=int, choices=range(1,65), default=4)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=4096)
     a = p.parse_args()

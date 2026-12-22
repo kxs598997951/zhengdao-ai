@@ -14,6 +14,7 @@ from .train_memory import verify_lora_update, optimizer_for
 from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
 from .training_schedule import epoch_indices, training_budget, LatentCache
+from .accumulation import windows, updates
 from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapshot, seed_step, fingerprint
 from .generation_replay import snapshot, parent_snapshot, restore_adapter, WEIGHT
 from .parameter_evidence import parameter_digest, require_change
@@ -63,7 +64,7 @@ def condition(pipe, pair, device):
     return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None, accumulation=1):
     import torch
     from contextlib import nullcontext
     from diffusers import StableDiffusionXLInpaintPipeline
@@ -85,32 +86,35 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     initial = parameter_digest(unet)
     optimizer = optimizer_for(params)
     losses = checkpoint.restore(unet, optimizer) if checkpoint else []
-    for step, index in enumerate(epoch_indices(len(samples), steps, seed)):
+    for step, group in enumerate(windows(epoch_indices(len(samples), steps, seed), accumulation)):
         if step < len(losses):
             continue
-        seed_step(seed, step)
-        target, visible, mask, embedding, pooled, times = (
-            x.to(device=device, dtype=dtype) for x in samples[index])
-        noise = torch.randn_like(target)
-        t = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device)
-        noisy = scheduler.add_noise(target, noise, t)
-        model_input = torch.cat([noisy, mask, visible], dim=1)
         optimizer.zero_grad(set_to_none=True)
-        with plan.saved_tensors() if plan else nullcontext():
-            prediction = unet(model_input, t, encoder_hidden_states=embedding,
-                              added_cond_kwargs={"text_embeds": pooled, "time_ids": times}).sample
-            loss = (((prediction.float()-noise.float())**2)*mask.float()).sum()/(mask.float().sum()*noise.shape[1])
-            if not torch.isfinite(loss):
-                raise ValueError("训练出现非有限损失，未保存权重。")
-            loss.backward()
+        total = 0.0
+        for j,index in enumerate(group):
+            seed_step(seed, step*accumulation+j)
+            target, visible, mask, embedding, pooled, times = (
+                x.to(device=device, dtype=dtype) for x in samples[index])
+            noise = torch.randn_like(target)
+            t = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device)
+            noisy = scheduler.add_noise(target, noise, t)
+            model_input = torch.cat([noisy, mask, visible], dim=1)
+            with plan.saved_tensors() if plan else nullcontext():
+                prediction = unet(model_input, t, encoder_hidden_states=embedding,
+                                  added_cond_kwargs={"text_embeds": pooled, "time_ids": times}).sample
+                loss = (((prediction.float()-noise.float())**2)*mask.float()).sum()/(mask.float().sum()*noise.shape[1])
+                if not torch.isfinite(loss):
+                    raise ValueError("训练出现非有限损失，未保存权重。")
+                (loss/len(group)).backward()
+            total += loss.item()/len(group)
+            del prediction, loss, model_input, noisy, noise, t, target, visible, mask, embedding, pooled, times
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
-        losses.append(loss.item())
+        losses.append(total)
         optimizer.zero_grad(set_to_none=True)
-        del prediction, loss, model_input, noisy, noise, t, target, visible, mask, embedding, pooled, times
         if checkpoint:
             checkpoint.maybe_save(unet, optimizer, losses, plan.status() if plan else None)
-        print(f"{step+1}/{steps} loss={losses[-1]:.6f}", flush=True)
+        print(f"{step+1}/{updates(steps,accumulation)} loss={losses[-1]:.6f}", flush=True)
     evidence = require_change(initial, parameter_digest(unet))
     peft_weights = get_peft_model_state_dict(unet)
     verify_lora_update(peft_weights)
@@ -151,8 +155,8 @@ def train_attempt(args, plan):
     history = snapshot(folders, holdout) if args.corpus else None
     parent_files = parent_snapshot(parent, base_files, history) if parent else None
     identity = dict(parent=parent_files, replay=history, kind="sdxl", base=base_files, data=data_files, steps=steps, seed=args.seed,
-                    side=args.side, rank=4, recipe=2)
-    checkpoint = Checkpoint(checkpoint_path(args.output), identity, steps)
+                    side=args.side, rank=4, recipe=3, accumulation=args.accumulation)
+    checkpoint = Checkpoint(checkpoint_path(args.output), identity, updates(steps,args.accumulation))
     if args.cache_dir is not None:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -183,7 +187,7 @@ def train_attempt(args, plan):
         stage = Path(stage_dir)/"candidate"
         torch.manual_seed(args.seed)
         losses, evidence = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed,
-                     plan=plan, checkpoint=checkpoint, parent=parent)
+                     plan=plan, checkpoint=checkpoint, parent=parent, accumulation=args.accumulation)
         if base_files != tree_snapshot(args.models/"sdxl") or data_files != pair_snapshot(folders):
             raise ValueError("训练期间基础模型或素材发生变化。")
         if history is not None and history != snapshot(folders, holdout):
@@ -215,6 +219,7 @@ def main():
     budget.add_argument("--epochs", type=int, help="每轮覆盖全部训练样本")
     parser.add_argument("--cache-dir", type=Path, help="本地临时潜变量缓存父目录")
     parser.add_argument("--side", choices=(512, 640, 768), default=512, type=int)
+    parser.add_argument("--accumulation", type=int, choices=range(1,65), default=4)
     parser.add_argument("--seed", default=42, type=int)
     args = parser.parse_args()
     try:

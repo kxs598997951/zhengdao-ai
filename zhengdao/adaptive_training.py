@@ -98,7 +98,7 @@ def recoverable(exc):
                                    'does not support bfloat16', 'not support bfloat16'))
 
 
-def run_adaptive(footprint, attempt, *, inspect=None, cleanup=None, cuda_bf16=None):
+def run_adaptive(footprint, attempt, *, inspect=None, cleanup=None, cuda_bf16=None, quantized=None):
     """Retry from original inputs after a resource/backend failure, never publish partial weights."""
     if inspect is None or cleanup is None:
         from .hardware import probe, release
@@ -108,9 +108,18 @@ def run_adaptive(footprint, attempt, *, inspect=None, cleanup=None, cuda_bf16=No
         import torch
         cuda_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     attempted, failures = set(), []
+    tried_quantized = False
     while True:
         hw = inspect()
         available = [p for p in plans(hw, footprint, cuda_bf16) if p not in attempted]
+        if quantized and not tried_quantized and hw.device == 'cuda' and not any(p.device=='cuda' for p in available):
+            tried_quantized = True
+            try:
+                qplan = quantized()
+            except ValueError as exc:
+                failures.append(str(exc))
+            else:
+                available.insert(0,qplan)
         if not available:
             reason = '; '.join(failures) or '所有策略的估算资源均不足'
             raise RuntimeError('相同模型训练未完成：' + reason)

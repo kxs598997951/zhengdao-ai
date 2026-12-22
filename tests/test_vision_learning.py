@@ -48,10 +48,18 @@ class VisionLearning(unittest.TestCase):
         row = self.load()["train"][0]
 
         class Processor:
+            def __init__(self):
+                self.tokenizer = self
+
+            def decode(self, ids, **kwargs):
+                if ids != [4, 5]:
+                    raise ValueError("unexpected assistant tokens")
+                return json.dumps(row["answer"], ensure_ascii=False)
+
             def apply_chat_template(self, conversation, add_generation_prompt, **kwargs):
                 ids = [1, 2, 3] if add_generation_prompt else [1, 2, 3, 4, 5]
                 return dict(input_ids=torch.tensor([ids]), attention_mask=torch.ones(1, len(ids)),
-                            pixel_values=torch.ones(1, 3), image_grid_thw=torch.ones(1, 3))
+                            pixel_values=torch.ones(3, 3), image_grid_thw=torch.ones(3, 3, dtype=torch.long))
 
         batch = assistant_batch(Processor(), row, 256)
         self.assertEqual(batch["labels"].tolist(), [[-100, -100, -100, 4, 5]])

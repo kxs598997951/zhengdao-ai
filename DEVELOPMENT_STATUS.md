@@ -358,3 +358,7 @@
 ## V0.1.8-dev.90
 - 恢复原版desktop.py（Git blob 4ff373e2a9de1d240173024ee04a13b40fa30f67），新增独立原生双工作区联合测试，运行方式：仓库根目录 PYTHONPATH=. xvfb-run -a python tests/check_native_desktop.py。
 - 实际1项通过（0.894秒），真实Tk Desktop、LearningPanel、异步线程/队列、图片文件、PNG输出、SQLite及资源锁；core/quality/service、个人样本存储、模型和任务进程为测试替身，未执行main启动链或真实模型。最初测试文件对话框模拟未生效导致超时，改为直接模拟实际导入对象后通过。独立测试不纳入常规discover，避免替身污染其他测试。阶段10未关闭；64/99测试文件回归仍有1个导入错误。
+
+## V0.1.8-dev.91
+- zd91_reg 恢复完整vision_learning.py（blob 5ec00a0b04b5debe69fd108fcd1cbd49daa50ea3），121项回归全部通过（6.290秒）。恢复vision_eval/model_guard及三个原版测试文件，均核对Git blob。新增范围首轮129项中1项错误：旧视觉训练测试模拟处理器只提供单图网格，且缺少tokenizer。更新夹具为三图网格与答案解码，保留真实CPU梯度与冻结参数断言。
+- 实际复测129项全部通过（7.467秒），67/99个测试文件，DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。生产训练逻辑未改。仍非全仓库测试；正式Desktop启动链、真实模型和剩余32个测试文件待验证。阶段10未关闭。

@@ -19,3 +19,38 @@ class LocatorTest(unittest.TestCase):
     def test_reject(self):
         for p in ["bad","[]","[[[0,0],[1000,0],[1000,1000],[0,1000]]]","[[[0,0],[1001,0],[0,100]]]"]:
             with self.assertRaises(ValueError):polygon_mask((100,200),p)
+
+class StructuredLocation(unittest.TestCase):
+    def proposal(self, polygons, safe=True, protected=True):
+        from unittest.mock import Mock
+        import numpy as np
+        from zhengdao.core import Frame
+        from zhengdao.locator import locate
+        worker = Mock(structured_polygons=True)
+        worker.chat.side_effect = [
+            json.dumps(dict(target="区域", safe=safe, confidence=94, polygons=polygons)),
+            json.dumps(dict(correct=True, complete=True, protected=protected, reason="复核"))]
+        result = locate(worker, Frame(np.zeros((100,100,3),np.uint8)), "清理选定区域")
+        first, second = [call.args[0] for call in worker.chat.call_args_list]
+        props = first["response_format"]["json_schema"]["schema"]["properties"]
+        self.assertEqual(props["polygons"]["items"]["items"]["items"]["type"], "integer")
+        self.assertNotIn("JSON 字符串", first["messages"][0]["content"])
+        self.assertEqual(second["max_tokens"],640)
+        return result
+
+    def test_array_to_saved_contract(self):
+        coords = [[[10,10],[500,10],[500,500]]]
+        mask, info = self.proposal(coords)
+        self.assertEqual(json.loads(info["proposal"]["polygons"]), coords)
+        self.assertTrue(mask[10,30])
+
+    def test_reject_bad_coordinates(self):
+        for bad in ("bad", [[[0,0],[400,10],[500,1200]]], [[[True,0],[400,10],[500,500]]]):
+            with self.assertRaisesRegex(ValueError,"画笔"):
+                self.proposal(bad)
+
+    def test_keep_safety_and_review(self):
+        with self.assertRaisesRegex(ValueError,"可靠定位"):
+            self.proposal([],safe=False)
+        with self.assertRaisesRegex(ValueError,"复核未通过"):
+            self.proposal([[[0,0],[400,10],[500,500]]],protected=False)

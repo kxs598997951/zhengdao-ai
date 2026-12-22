@@ -35,6 +35,16 @@ def marked(rgb, mask):
 
 def structured(worker, system, text, images, fields):
     schema = response_schema(fields)
+    # Only change the llama.cpp wire format. Keep training and saved answers stable.
+    array_mode = "polygons" in fields and getattr(worker, "structured_polygons", False) is True
+    if array_mode:
+        point = {"type": "array", "minItems": 2, "maxItems": 2,
+                 "items": {"type": "integer", "minimum": 0, "maximum": 1000}}
+        schema["properties"]["polygons"] = {
+            "type": "array", "maxItems": 8,
+            "items": {"type": "array", "minItems": 3, "maxItems": 40, "items": point}}
+        system = system.replace("polygons 是 JSON 字符串", "polygons 是三层整数数组，不加引号")
+        system += " 每点为[x,y]，最多8个轮廓，每个最多40点。无法确定时返回空数组并设置safe=false。"
     content = [{"type": "text", "text": text}]
     for label, pixels in images:
         out = io.BytesIO()
@@ -42,13 +52,15 @@ def structured(worker, system, text, images, fields):
         url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
         content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
     payload = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
-               "temperature": 0.1, "max_tokens": 640, "stream": False,
+               "temperature": 0.1, "max_tokens": 3072 if array_mode else 640, "stream": False,
                "response_format": {"type": "json_schema", "json_schema": {
                    "name": "photography", "strict": True, "schema": schema}}}
     try:
         reply = json.loads(worker.chat(payload, context=8192))
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError("看图模型未返回有效 JSON。") from exc
+    if array_mode and isinstance(reply, dict) and isinstance(reply.get("polygons"), list):
+        reply["polygons"] = json.dumps(reply["polygons"], separators=(",", ":"))
     return validate_answer(fields, reply)
 
 

@@ -41,7 +41,10 @@ def locate(worker, frame, instruction, predictor=None):
     plan=run_task(worker,"locate",instruction,[("原图",preview)])
     if not plan["safe"] or plan["confidence"]<80:
         raise ValueError("无法可靠定位目标，请手动标记。")
-    mask=polygon_mask(frame.rgb.shape[:2],plan["polygons"])
+    try:
+        mask=polygon_mask(frame.rgb.shape[:2],plan["polygons"])
+    except ValueError as exc:
+        raise ValueError(f"{exc} 未修改原图。请用画笔涂满需要编辑的区域，再点“高质量编辑”。") from exc
     method = "vision_polygon_experimental"
     if predictor is not None:
         from .segmentation import refine

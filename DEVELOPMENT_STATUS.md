@@ -430,3 +430,7 @@
 ## V0.1.8-dev.109 — 原图导入
 - 启动自动检查 rawpy，仅联网项目虚拟环境补缺，默认失败不阻断普通照片。按文件头识别误标为 JPG 的 Canon CR3 及误标为 RAW 的 JPEG，未知格式给出中文提示，不改写原片。
 - Linux Python 3.12 下 test_bootstrap 和 test_raw_input 共 13 项通过（首次缺 seed-configs.json，补齐同提交文件后重跑）。实际导入 rawpy 0.25.1，另用 28,146,187 字节的 6000×4000 合成 JPEG 成功解码。RAW 路由、解码契约和安装分支使用模拟；未验证 Windows、用户原片或真实 CR3。无物件特化、训练或激活逻辑变更。下一步在 Windows 重试两张原图。
+
+## V0.1.8-dev.110 — 自动选区坐标
+- 本地 llama.cpp 定位请求约束为嵌套整数数组，增加定位输出预算，回写原有字符串契约；保留置信度、范围、面积及独立选区复核，错误提示画笔路径。不按物件硬编码，不修改训练或激活逻辑。
+- Linux 专项 test_locator、test_semantic_tasks、test_raw_input、test_bootstrap 共25项通过，0失败0跳过，修改的生产模块编译通过。模型答复模拟，未实测 Windows、llama.cpp 约束、真实定位或生成。下一步原机复测原片及自动选区。

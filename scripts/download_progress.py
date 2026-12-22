@@ -3,6 +3,8 @@ import os
 import json
 import socket
 import time
+import sys
+import unicodedata
 from urllib.parse import urlsplit, urlencode
 import urllib.request
 
@@ -124,6 +126,60 @@ def duration(seconds):
     m,s=divmod(rem,60)
     return f"{h:02d}:{m:02d}:{s:02d}"
 
+def display_width(text):
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
+
+
+def fit_label(label, width):
+    if display_width(label) <= width:
+        return label
+    result = ""
+    for char in label:
+        if display_width(result + char) > max(0, width - 3):
+            break
+        result += char
+    return result + "." * min(3, width)
+
+
+class ConsoleProgress:
+    """Keep terminal redraws separate from ordinary newline-delimited logs."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.active = False
+        self.previous = 0
+
+    def update(self, label, state, rate, eta, done=False):
+        if not self.stream.isatty():
+            self.stream.write(f"  {label} {state} | {rate} | ETA {eta}\n")
+            self.stream.flush()
+            return
+        try:
+            width = max(1, os.get_terminal_size(self.stream.fileno()).columns - 1)
+        except (OSError, ValueError, AttributeError):
+            width = 79
+        tail = f" {state} | {rate} | ETA {eta}"
+        if display_width(tail) + 10 > width and state.startswith("["):
+            tail = f" {state.split('] ', 1)[-1]} | {rate} | ETA {eta}"
+        room = max(0, width - display_width(tail))
+        line = fit_label(label, room) + tail if room else tail.lstrip()
+        if display_width(line) > width:
+            line = fit_label(line, width)
+        length = display_width(line)
+        self.stream.write("\r" + line + " " * max(0, min(self.previous, width) - length))
+        self.stream.flush()
+        self.active = True
+        self.previous = length
+        if done:
+            self.finish()
+
+    def finish(self):
+        if self.active:
+            self.stream.write("\n")
+            self.stream.flush()
+            self.active = False
+            self.previous = 0
+
+
 class Progress:
     def __init__(self,label,total,offset=0,interval=2):
         self.label,self.total,self.offset=label,total,offset
@@ -145,5 +201,9 @@ class Progress:
         else:
             state=amount(current)
             eta="--"
-        print(f"  {self.label} {state} | {amount(int(speed))}/s | ETA {eta}",flush=True)
+        rate = f"{amount(int(speed))}/s"
+        if hasattr(sys.stdout, "write_progress"):
+            sys.stdout.write_progress(self.label, state, rate, eta, bool(self.total and current >= self.total))
+        else:
+            print(f"  {self.label} {state} | {rate} | ETA {eta}", flush=True)
         self.last=now

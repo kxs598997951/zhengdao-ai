@@ -19,7 +19,7 @@ ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"scripts"))
 from zhengdao import __version__
-from download_progress import Progress, PYPI, PYPI_MIRROR, mirrors_enabled, package_env, PreparationIncomplete
+from download_progress import ConsoleProgress, Progress, PYPI, PYPI_MIRROR, mirrors_enabled, package_env, PreparationIncomplete
 
 PY=sys.executable
 TOOLS=ROOT/".bootstrap"
@@ -298,7 +298,14 @@ def main(argv=None):
 class Tee:
     def __init__(self,stream,log):
         self.stream,self.log=stream,log
+        self.console_progress=ConsoleProgress(stream)
+    def write_progress(self,label,state,rate,eta,done=False):
+        self.console_progress.update(label,state,rate,eta,done)
+        self.log.write(f"  {label} {state} | {rate} | ETA {eta}\n")
+        self.log.flush()
     def write(self,text):
+        if text:
+            self.console_progress.finish()
         self.stream.write(text)
         self.log.write(text)
         self.log.flush()
@@ -324,4 +331,5 @@ if __name__=="__main__":
             traceback.print_exc()
             sys.exit(1)
         finally:
+            sys.stdout.console_progress.finish()
             sys.stdout,sys.stderr=out,err

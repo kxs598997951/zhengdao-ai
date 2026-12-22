@@ -418,3 +418,7 @@
 ## V0.1.8-dev.106 — 原生架构收敛
 - 删除四个浏览器前端资源和七个旧浏览器测试入口，移除HTTP页面服务、Studio.handle及HTML版本注入；保留可选文件CLI edit、外接引擎底层接口和模型内部通信。旧pipeline保留独有CLI、引擎契约及真实LaMa测试，去掉重复core和旧HTTP页面测试。更新现行部署说明，历史验证记录不作为现行验收。
 - zd106_reg 实际原生专项12项通过（8.836秒），无资产原生入口1项通过（0.662秒），版本1项通过。仅核对实际测试的service、__init__及test_version源码指纹；保留CLI及其测试尚未运行，未执行全量回归或实机。覆盖式增量包须显式处理废弃文件，不能删除模型、环境或个人数据。
+
+## V0.1.8-dev.107 — 部署专项复核
+- 复用现有启动器、依赖检查、资产下载及资源配置，不新增生产机制。zd106_reg 实际执行test_bootstrap、test_environment_reuse、test_download_queue、test_download_sources、test_model_switch、test_deployment共40项，全部通过（8.933秒）。上述六个测试文件及bootstrap.py、prepare-full.py、dependency_check.py共九个Git blob与dev106一致。包含真实本地HTTP下载及断点、摘要验证，安装及硬件部分模拟；非Windows/Mac实机启动或实际GPU验证。
+- 检查确认requirements-quality包含diffusers、PEFT、transformers、accelerate等训练依赖，启动器验证实际导入与后端张量；原始4B训练资产需显式--training-assets。云端完整模型与训练依赖仍未验证。旧test_training调用fit返回值不匹配，下一轮全量回归前修正并明确依赖跳过。下一步全量回归及部署文档，不创建正式交付分支。

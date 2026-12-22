@@ -1,12 +1,12 @@
 """Offline SDXL inpainting. All non-editable pixels are restored by the caller."""
-import math
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
 
-from .hardware import recover_oom
+from .hardware import recover_oom, probe
+from .image_budget import canvas_size, compact_for
 
 XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
             "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
@@ -18,11 +18,9 @@ VISION_GROUP = "qwen4"
 VISION_FILES = ("Qwen3VL-4B-Instruct-Q4_K_M.gguf", "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf")
 
 
-def model_inputs(rgb, mask):
+def model_inputs(rgb, mask, compact=False):
     h, w = mask.shape
-    scale = min(1344/max(w, h), 1024/math.sqrt(w*h))
-    nw, nh = max(1, round(w*scale)), max(1, round(h*scale))
-    pw, ph = (max(640, math.ceil(n/64)*64) for n in (nw, nh))
+    nw, nh, pw, ph, scale = canvas_size(w, h, compact)
     x, y = (pw-nw)//2, (ph-nh)//2
     image = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
     m = cv2.resize(mask.astype(np.float32), (nw, nh),
@@ -53,13 +51,16 @@ class XL:
         return result
 
     def _generate_local(self, rgb, mask, prompt, negative, seed):
-        image, matte, crop = model_inputs(rgb, mask)
         self.policies = []
 
         def sample(policy):
             import torch
             from diffusers import StableDiffusionXLInpaintPipeline
-            self.policies.append(policy)
+            resources = probe()
+            compact = compact_for(resources, policy)
+            image, matte, crop = model_inputs(rgb, mask, compact=compact)
+            self.policies.append(f"{policy}:{image.width}x{image.height}")
+            print(f"SDXL {policy}: {image.width}x{image.height}; RAM {resources.free_ram:.2f} GiB; VRAM {resources.free_vram}", flush=True)
             pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
                 str(self.path), variant="fp16", torch_dtype=torch.float16,
                 local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)

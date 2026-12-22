@@ -38,7 +38,7 @@ def schedule(resources, retry=False):
     """Reserve memory for the OS, source image and decoded model buffers."""
     if resources.device == "cuda":
         if resources.free_ram < 7.5 or resources.free_vram < 2.5:
-            raise ValueError("SDXL 至少需约 7.5 GiB 可用内存和 2.5 GiB 空闲显存。请关闭占用较高的应用后重试。")
+            raise ValueError(f"SDXL 当前可用内存 {resources.free_ram:.2f} GiB、空闲显存 {resources.free_vram:.2f} GiB；现有安全门槛为 7.5 / 2.5 GiB。")
         if retry or resources.free_vram < 8.5:
             return "sequential"
         return "model"

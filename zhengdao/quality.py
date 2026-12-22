@@ -150,12 +150,15 @@ class Editor:
             history.append({"seed": seed, "prompt": prompt, "negative": negative, "judge": judge,
                             "passed": passed, "offload": list(self.generator.policies)})
             if best is None or passed or judge["score"] > history[best[0]]["judge"]["score"]:
-                best = (len(history)-1, Frame(after, frame.icc))
+                best = (len(history)-1, after[region].copy())
+            del after, views
             if passed:
                 break
             prompt = judge["revised_prompt"].strip() or prompt
             negative = judge["negative"]
-        choice, result = best
+        choice, patch = best
+        result = Frame(frame.rgb.copy(), frame.icc)
+        result.rgb[region] = patch
         return Outcome(frame, mask, result, {"instruction": instruction, "plan": plan,
                         "attempts": history, "selected": choice, "padding": padding,
                         "reference": reference is not None, "passed": history[choice]["passed"]})

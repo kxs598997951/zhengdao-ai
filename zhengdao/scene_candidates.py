@@ -10,7 +10,7 @@ from .scene_semantics import validate_scene
 QUESTION = '分析原图可见内容、空间关系、材质、光影、遮挡及不确定性。'
 
 
-def build(root, output, photos, teacher, decode, teacher_id):
+def build(root, output, photos, teacher, decode, teacher_id, teacher_identity=None):
     root, output = Path(root).resolve(), Path(output).resolve()
     if not root.is_dir() or output.exists() or root == output or root in output.parents or output in root.parents:
         raise ValueError('输入与新输出目录必须独立。')
@@ -49,6 +49,8 @@ def build(root, output, photos, teacher, decode, teacher_id):
                     row = dict(split='train', group=p['group'], task='scene', question=QUESTION,
                                images=[dict(path=name, label='原图')], answer=answer, reviewed=False,
                                source_digest=digest, teacher_id=teacher_id)
+                    if teacher_identity is not None:
+                        row['teacher_identity'] = teacher_identity
                     stream.write(json.dumps(row, ensure_ascii=False) + '\n')
                     count += 1
                 except Exception as exc:
@@ -68,10 +70,12 @@ def prepare(root, output, worker, teacher_id, seed=42):
     from .batch_corpus import scan, split_photos
     from .corpus import decode
     from .quality import run_task
+    from .model_identity import vision_identity
+    identity = vision_identity(worker)
     root = Path(root).resolve()
     photos, scan_errors = scan(root)
     selected, held, skipped = split_photos(photos, seed, None)
     def teacher(im, question):
         return run_task(worker, 'scene', question, [('原图', np.asarray(im))])
-    report = build(root, output, selected, teacher, decode, teacher_id)
+    report = build(root, output, selected, teacher, decode, identity['id'], teacher_identity=identity)
     return dict(report, scan_errors=scan_errors, holdout_groups=held, skipped=skipped)

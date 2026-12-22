@@ -86,3 +86,8 @@
 - 新增 scene_audit.screen：六维开放语义候选审核契约，支持证据支持/不确定/矛盾三种判定，记录原因；拒绝相同教师标识、留出侧及不完整审核，绑定候选 JSON 与图片字节 SHA256。任何自动初筛均不授予训练资格。未新增类别特化规则。
 - 本轮实际容器执行 cd /mnt/data/zd25 && python -m unittest discover -s tests -v：3项通过，0.003s。git hash-object: scene_audit.py 185f79250d7ee2523be3332a495f2ec2c142979f，test_scene_audit.py 5a87d84b6ed03e9a6aec2854f5f6f0f729536da3。仅审核回调替身与文件字节测试，未测试真实图像或模型。历史测试本轮未重跑，不计入本轮结果。
 - 审核器尚未接入真实模型和批处理流程；不同字符串标识不证明模型独立性，需权重指纹及真实运行验证。未实现人工审核签发、冻结划分与增量续跑、真实训练。main 不变。
+
+## V0.1.8-dev.26
+- 新增 model_identity：流式计算主模型与视觉投影权重 SHA256，拒绝相同主模型字节的审核者（即使文件名或投影不同）。scene_candidates.prepare 自动记录教师权重身份；scene_audit.screen_local 接入现有本地视觉推理结构化审核接口，输出仍为未批准的初筛。未新增类别特化规则。
+- 实际容器 /mnt/data/zd26 执行 python -m unittest discover -s tests -v，3项通过（0.004s）。git hash-object: model_identity.py e9c985e02ee1b845655e465d608d1df61ec2d282，test_model_identity.py 512f7802fe03a9d35488177fcde6625a11648b74。仅小文件指纹测试，未执行真实权重、审核推理或集成测试。此前 dev.25 等测试记录本轮未复核，不作为本轮证据。
+- 不同权重字节不证明不同基础模型或独立判断能力；量化变体仍可能同源。教师指纹为构建开始时记录，尚未实现运行期间不可变权重保障。旧候选缺少指纹需重新生成。审核逐条接口尚未批量化，冻结划分及断点续跑未完成。未训练或激活权重，main 不变。

@@ -1,3 +1,4 @@
+from approval_fixture import comprehensive
 import json
 import tempfile
 import unittest
@@ -22,13 +23,15 @@ class BindingTest(unittest.TestCase):
             report.write_text(json.dumps(dict(schema=1,adapter_sha256=weight,samples=25,reconstruction_screen_passed=True,semantic_review_required=True)))
             reg=Registry(data/'generation_registry.json',base)
             self.assertEqual(resolve_generation(data,models,True),(None,data/'experimental-vision'))
-            reg.approve('v1',adapter,report,'reviewer','notes')
+            with self.assertRaises(ValueError): reg.approve('legacy',adapter,report,'reviewer','notes')
+            full=comprehensive(root,adapter,'generation',report,tree_snapshot(base),{WEIGHT:weight})
+            reg.approve('v1',adapter,full,'reviewer','notes')
             self.assertIsNone(reg.current())
             reg.activate('v1')
             self.assertEqual(resolve_generation(data,models,True),(adapter,data/'experimental-vision'))
             self.assertEqual(resolve_generation(data,models,False),(adapter,data))
             save_file({'unet.a':torch.zeros(2)},str(adapter/WEIGHT))
             result=json.loads(report.read_text()); result['adapter_sha256']=fingerprint(adapter/WEIGHT); report.write_text(json.dumps(result))
-            with self.assertRaises(ValueError): reg.approve('v2',adapter,report,'reviewer','notes')
+            with self.assertRaises(ValueError): reg.approve('v2',adapter,full,'reviewer','notes')
             with self.assertRaises(ValueError): resolve_generation(data,models,True)
             reg.rollback(); self.assertIsNone(reg.current())

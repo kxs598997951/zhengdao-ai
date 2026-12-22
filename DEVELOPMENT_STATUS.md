@@ -350,3 +350,7 @@
 ## V0.1.8-dev.88
 - 修复素材导入测试SQLite连接未关闭，统一反馈导出与批量素材dHash算法，改用L模式tobytes避免Pillow getdata弃用，保持历史指纹位序。
 - zd88_reg实际44项通过（4.793秒），DeprecationWarning作为错误，ResourceWarning全部显示，未出现两类警告；新增RGB/L及三种尺寸指纹兼容测试。仍为局部回归，完整Desktop及全仓库回归待执行。
+
+## V0.1.8-dev.89
+- 恢复39个与dev88 Git blob一致的历史文件（29个测试文件），另补齐scene_audit和scene_candidates原版源码。修复旧注册测试夹具，使用明确模拟的综合评估证据并保留篡改拒绝断言；关闭场景审核及标签测试SQLite连接，保留事务语义。
+- zd89_reg 实际扩大回归64个测试文件，首轮113项/7错误；复测121项计数中120通过、1项导入错误（缺少完整vision_learning.py），8.514秒，未出现两类警告。尚未完整Desktop联合测试或全仓库99个测试文件回归。未关闭阶段10。

@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -26,7 +27,7 @@ class LabelsTest(unittest.TestCase):
             self.assertEqual(annotate(db,batch,predict,'v1')['annotated'],2)
             self.assertEqual(annotate(db,batch,predict,'v1')['existing'],2)
             self.assertEqual(annotate(db,batch,predict,'v2')['annotated'],2)
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con, con:
                 rows=con.execute('SELECT answer FROM predictions').fetchall()
                 self.assertEqual(len(rows),4)
                 self.assertEqual({json.loads(r[0])['primary'] for r in rows},{'抽象光影','微距实验'})
@@ -38,7 +39,7 @@ class LabelsTest(unittest.TestCase):
             self.assertEqual(len(annotate(db,batch,lambda im,q: {},'v1')['errors']),1)
             Image.new('RGB',(200,200),'blue').save(p)
             self.assertEqual(len(annotate(db,batch,lambda im,q: answer(),'v1')['errors']),1)
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con, con:
                 self.assertEqual(con.execute('SELECT count(*) FROM predictions').fetchone()[0],0)
     def test_label_contract(self):
         self.assertEqual(validate_labels(answer())['primary'],'实验摄影')

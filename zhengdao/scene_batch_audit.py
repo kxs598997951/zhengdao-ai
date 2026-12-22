@@ -1,6 +1,7 @@
 """Resumable scene screening. Cached reports never authorize training."""
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .scene_audit import DIMENSIONS, fingerprint, screen
@@ -17,7 +18,7 @@ def batch(root, database, reviewer, reviewer_id, guard=None, validate_row=None):
         raise ValueError('缺少审核者身份。')
     database.parent.mkdir(parents=True, exist_ok=True)
     counts = dict(screened=0, needs_review=0, rejected=0, errors=0, reused=0)
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS audits (candidate TEXT, reviewer TEXT, policy TEXT, report TEXT, PRIMARY KEY(candidate, reviewer, policy))')
         db.execute('CREATE TABLE IF NOT EXISTS failures (line INTEGER, snapshot TEXT, reviewer TEXT, error TEXT, PRIMARY KEY(line, snapshot, reviewer))')
         with (root / 'candidates.jsonl').open(encoding='utf-8') as stream:

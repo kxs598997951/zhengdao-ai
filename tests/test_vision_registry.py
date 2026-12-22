@@ -1,3 +1,4 @@
+from approval_fixture import comprehensive
 import json
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ class VisionRegistryTest(unittest.TestCase):
             sha = fingerprint(gen/WEIGHT)
             write(gen/'training.json',dict(status='candidate_unverified',base_snapshot=tree_snapshot(base),adapter_sha256=sha))
             write(gen/'report.json',dict(schema=1,adapter_sha256=sha,samples=25,reconstruction_screen_passed=True,semantic_review_required=True))
-            versions.generation.approve('v1',gen,gen/'report.json','reviewer','notes')
+            full=comprehensive(root,gen,'generation',gen/'report.json',tree_snapshot(base),{WEIGHT:sha})
+            versions.generation.approve('v1',gen,full,'reviewer','notes')
             versions.generation.activate('v1')
             def candidate(name, parent=None):
                 a = root/name; a.mkdir()
@@ -38,14 +40,17 @@ class VisionRegistryTest(unittest.TestCase):
             a=candidate('vision1'); b=candidate('vision2',adapter_snapshot(a))
             v=versions.vision
             with self.assertRaises(ValueError): v.activate('v1')
-            v.approve('v1',a,a/'report.json','reviewer','notes')
+            full=comprehensive(root,a,'vision',a/'report.json',base_snapshot(base),adapter_snapshot(a))
+            v.approve('v1',a,full,'reviewer','notes')
             self.assertEqual(versions.current(),dict(generation=gen,vision=None))
             v.activate('v1')
             report=b/'report.json'; original=json.loads(report.read_text())
             write(report,dict(original,baseline_adapter_snapshot=None))
-            with self.assertRaises(ValueError): v.approve('v2',b,report,'reviewer','notes')
+            full=comprehensive(root,b,'vision',report,base_snapshot(base),adapter_snapshot(b),adapter_snapshot(a))
+            with self.assertRaises(ValueError): v.approve('v2',b,full,'reviewer','notes')
             write(report,original)
-            v.approve('v2',b,report,'reviewer','notes'); v.activate('v2')
+            full=comprehensive(root,b,'vision',report,base_snapshot(base),adapter_snapshot(b),adapter_snapshot(a))
+            v.approve('v2',b,full,'reviewer','notes'); v.activate('v2')
             self.assertEqual(versions.current(),dict(generation=gen,vision=b))
             write(b/'adapter_config.json',{'changed':True})
             with self.assertRaises(ValueError): versions.current()

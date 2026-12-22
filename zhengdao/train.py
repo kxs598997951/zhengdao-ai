@@ -19,6 +19,7 @@ from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapsho
 from .generation_replay import snapshot, parent_snapshot, restore_adapter, WEIGHT
 from .parameter_evidence import parameter_digest, require_change
 from .generation_objective import inpaint_loss
+from .generation_alignment import aligned_crop
 
 
 def read_pair(folder, side):
@@ -29,24 +30,7 @@ def read_pair(folder, side):
     source = load_image_file(folder/"source.png").rgb
     target = load_image_file(folder/"target.png").rgb
     mask = load_mask((folder/"mask.png").read_bytes(), source.shape[1::-1])
-    if not mask.any() or mask.all() or not protected_equal(source, target, mask):
-        raise ValueError("样本遮罩或受保护区域不一致：" + folder.name)
-    region = bounds(mask, max(160, min(mask.shape)//10))
-    h, w = mask[region].shape
-    scale = side/max(h, w)
-    nw, nh = max(1, round(w*scale)), max(1, round(h*scale))
-    x, y = (side-nw)//2, (side-nh)//2
-
-    def resize(image, matte=False):
-        transform = cv2.INTER_AREA if scale < 1 else cv2.INTER_NEAREST if matte else cv2.INTER_CUBIC
-        pixel = cv2.resize(image[region], (nw, nh), interpolation=transform)
-        return cv2.copyMakeBorder(pixel, y, side-nh-y, x, side-nw-x, cv2.BORDER_REFLECT_101)
-
-    def rgb(image):
-        return torch.from_numpy(resize(image)).permute(2, 0, 1)[None].float()/127.5 - 1
-
-    matte = torch.from_numpy(resize(mask.astype(np.float32), True) > 0)[None, None].float()
-    return prompt, rgb(target), rgb(source)*(1-matte), matte
+    return (prompt, *aligned_crop(source, target, mask, side))
 
 
 def condition(pipe, pair, device):
@@ -150,7 +134,7 @@ def train_attempt(args, plan):
     history = snapshot(folders, holdout) if args.corpus else None
     parent_files = parent_snapshot(parent, base_files, history) if parent else None
     identity = dict(parent=parent_files, replay=history, kind="sdxl", base=base_files, data=data_files, steps=steps, seed=args.seed,
-                    side=args.side, rank=4, recipe=3, accumulation=args.accumulation)
+                    side=args.side, rank=4, recipe=4, accumulation=args.accumulation)
     checkpoint = Checkpoint(checkpoint_path(args.output), identity, updates(steps,args.accumulation))
     if args.cache_dir is not None:
         args.cache_dir.mkdir(parents=True, exist_ok=True)

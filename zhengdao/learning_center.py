@@ -1,5 +1,6 @@
 """Local learning center: reuse intake, annotation and field-scoped review."""
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from .intake import ingest
 from .batch_labels import annotate_local
@@ -15,7 +16,7 @@ class LearningCenter:
         result = dict(batches=[], models=[], photos=0, annotation_available=self.worker is not None)
         if not self.database.exists():
             return result
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             result['photos'] = db.execute('SELECT count(*) FROM photos').fetchone()[0]
             result['batches'] = [dict(id=i, root=p) for i,p in db.execute('SELECT id,root FROM batches ORDER BY id DESC')]
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='predictions'").fetchone():

@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from .learning_corpus import files
+from .model_registry import atomic_json
 
 
 def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None, accumulation=4, resume=False):
@@ -70,14 +71,33 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         expected=meta.get('weights_sha256' if name=='vision' else 'adapter_sha256')
         if meta.get('status')!='candidate_unverified' or meta.get('parameter_evidence',{}).get('changed') is not True or not expected or fingerprint(weight)!=expected:
             raise ValueError('训练器未发布有效候选记录：'+name)
-    published = {}
+    receipt = output/'published.json'
+    if receipt.exists():
+        record = json.loads(receipt.read_text(encoding='utf-8'))
+        if record.get('job') != fingerprint(journal) or not isinstance(record.get('models'), dict):
+            raise ValueError('候选发布记录与任务不匹配')
+        published = record['models']
+        if set(published) not in (set(), {'vision'}, {'vision','generation'}):
+            raise ValueError('候选发布顺序无效')
+    else:
+        published = {}
+    for name in ('vision','generation'):
+        folder = output/name
+        if name in published:
+            verify_candidate(name)
+            if tree_snapshot(folder) != published[name]:
+                raise ValueError('恢复时候选权重或配置发生变化：'+name)
+        elif folder.exists():
+            raise ValueError('已有候选缺少发布记录，禁止自动继承：'+name)
     for name,cmd in [('vision',v),('generation',g)]:
         verify_inputs()
         if not (output/name).exists():
             runner(cmd,check=True)
         verify_inputs()
         verify_candidate(name)
-        published[name] = tree_snapshot(output/name)
+        if name not in published:
+            published[name] = tree_snapshot(output/name)
+            atomic_json(receipt, dict(job=fingerprint(journal), models=published))
     # A later trainer must not invalidate an earlier candidate.
     for name in ('vision','generation'):
         verify_candidate(name)

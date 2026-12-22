@@ -31,6 +31,23 @@ class Integration(unittest.TestCase):
         self.interrupt(); (self.o/'vision'/'adapter_model.safetensors').write_bytes(b'bad')
         with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True)
         self.assertEqual(len(self.calls),1)
+    def test_resume_rejects_replaced_candidate_and_digest(self):
+        self.interrupt()
+        folder=self.o/'vision'; weight=folder/'adapter_model.safetensors'
+        weight.write_bytes(b'replacement')
+        meta=folder/'training.json'; record=json.loads(meta.read_text())
+        record['weights_sha256']=fingerprint(weight)
+        meta.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError,'恢复时候选'): self.invoke(runner=self.runner,resume=True)
+        self.assertEqual(len(self.calls),1)
+    def test_resume_rejects_missing_receipt(self):
+        self.interrupt(); (self.o/'published.json').unlink()
+        with self.assertRaisesRegex(ValueError,'缺少发布记录'): self.invoke(runner=self.runner,resume=True)
+        self.assertEqual(len(self.calls),1)
+    def test_resume_rejects_wrong_job_receipt(self):
+        self.interrupt(); p=self.o/'published.json'; record=json.loads(p.read_text()); record['job']='other'; p.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError,'任务不匹配'): self.invoke(runner=self.runner,resume=True)
+        self.assertEqual(len(self.calls),1)
     def test_changed_base(self):
         self.interrupt(); (self.v/'a.safetensors').write_bytes(b'bad')
         with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True)

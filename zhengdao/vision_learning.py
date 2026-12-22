@@ -12,6 +12,7 @@ from .checkpoint import Checkpoint, checkpoint_path, seed_step
 from .replay import snapshot, require_corrected_history
 from .accumulation import updates
 from .vision_fit import fit
+from .vision_inputs import messages, encode, assistant_batch
 from .semantic_tasks import TASKS, task_spec, validate_task_answer, validate_image_count
 
 
@@ -58,48 +59,6 @@ def load_dataset(manifest):
     if not all(rows.values()):
         raise ValueError("必须同时具备训练集和独立留出集。")
     return rows
-
-
-def messages(row, include_answer=False):
-    content = [{"type": "text", "text": row["question"]}]
-    for item in row["images"]:
-        with Image.open(item["path"]) as im:
-            photo = ImageOps.exif_transpose(im).convert("RGB")
-            photo.thumbnail((768, 768), Image.Resampling.LANCZOS)
-        content.extend([{"type": "text", "text": item["label"]}, {"type": "image", "image": photo}])
-    result = [{"role": "system", "content": task_spec(row["task"]).system},
-              {"role": "user", "content": content}]
-    if include_answer:
-        result.append({"role": "assistant", "content": json.dumps(row["answer"], ensure_ascii=False)})
-    return result
-
-
-def encode(processor, conversation, generation, max_tokens):
-    batch = processor.apply_chat_template(conversation, tokenize=True, return_dict=True,
-                                         return_tensors="pt", add_generation_prompt=generation)
-    if batch["input_ids"].shape[1] > max_tokens:
-        raise ValueError("样本超过视觉上下文预算；不静默截断答案或图像。")
-    if "pixel_values" not in batch or "image_grid_thw" not in batch:
-        raise ValueError("处理器未提供多模态图像输入。")
-    return batch
-
-
-def assistant_batch(processor, row, max_tokens):
-    import torch
-    full = messages(row, True)
-    prompt = encode(processor, full[:-1], True, max_tokens)
-    batch = encode(processor, full, False, max_tokens)
-    n = prompt["input_ids"].shape[1]
-    ids = batch["input_ids"]
-    if n >= ids.shape[1] or not torch.equal(ids[:, :n], prompt["input_ids"]):
-        raise ValueError("聊天模板前缀不一致，拒绝错误监督。")
-    labels = ids.clone()
-    labels[:, :n] = -100
-    labels[batch["attention_mask"] == 0] = -100
-    if not (labels != -100).any():
-        raise ValueError("没有助手监督 token。")
-    batch["labels"] = labels
-    return batch
 
 
 def runtime(base, adapter=None, training=False, rank=8, *, plan):

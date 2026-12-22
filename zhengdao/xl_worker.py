@@ -11,8 +11,8 @@ def main(root):
     try:
         req = json.loads((root/'request.json').read_text(encoding='utf-8'))
         engine = XL(req['path'], req.get('adapter'))
-        rgb = np.load(root/'rgb.npy', allow_pickle=False)
-        mask = np.load(root/'mask.npy', allow_pickle=False)
+        rgb = np.load(root/'rgb.npy', allow_pickle=False, mmap_mode='r')
+        mask = np.load(root/'mask.npy', allow_pickle=False, mmap_mode='r')
         result = engine._generate_local(rgb, mask, req['prompt'], req['negative'], req['seed'])
         np.save(root/'result.npy', result, allow_pickle=False)
         report = {'ok': True, 'policies': engine.policies}

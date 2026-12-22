@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from .core import encode, load_image, load_mask
-from .hardware import probe, schedule
+from .hardware import probe_isolated, schedule
 from .local_engines import ManagedVision
 from .personal import Personal
 from .quality import Editor
@@ -32,10 +32,10 @@ class Studio:
         if not self.editor:
             return dict(state, message="本次部署未启用 SDXL 或模型不完整；基础编辑仍可使用。")
         try:
-            resources = probe()
+            resources = probe_isolated()
             state["hardware"] = resources.status()
             state.update(policy=schedule(resources), ready=True)
-        except (ImportError, ValueError, RuntimeError, OSError) as exc:
+        except (ImportError, ValueError, RuntimeError, OSError, __import__("subprocess").SubprocessError) as exc:
             state["message"] = str(exc)
         return state
 

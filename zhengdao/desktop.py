@@ -73,7 +73,7 @@ class Desktop:
             done(value)
 
     def open(self):
-        path=filedialog.askopenfilename(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp")])
+        path=filedialog.askopenfilename(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp *.cr3 *.cr2 *.nef *.arw *.dng *.raf *.orf *.rw2")])
         if not path:return
         self.status.set("读取原图并建立预览……")
         def work():

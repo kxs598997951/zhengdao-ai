@@ -34,6 +34,17 @@ def probe():
     return Resources("cpu", platform.processor() or "CPU", *ram)
 
 
+def probe_isolated():
+    """Avoid importing torch into the long-lived UI process just for a status check."""
+    import json
+    import subprocess
+    import sys
+    raw = subprocess.check_output([sys.executable, "-c",
+        "import json; from zhengdao.hardware import probe; print(json.dumps(probe().status()))"],
+        text=True, encoding="utf-8", timeout=45)
+    return Resources(**json.loads(raw.strip().splitlines()[-1]))
+
+
 def schedule(resources, retry=False):
     """Reserve memory for the OS, source image and decoded model buffers."""
     if resources.device == "cuda":

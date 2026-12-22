@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import os
+from pathlib import Path
 from dataclasses import dataclass
 
 import cv2
@@ -31,6 +33,10 @@ def load_image(raw: bytes) -> Frame:
 
 def load_image_file(source) -> Frame:
     """Read a local path or file object directly, without base64 or a compressed byte copy."""
+    if isinstance(source, (str, os.PathLike)):
+        from .raw_input import RAW_SUFFIXES, decode_raw
+        if Path(source).suffix.lower() in RAW_SUFFIXES:
+            return decode_raw(source)
     with Image.open(source) as image:
         check_size(*image.size)
         if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"} or getattr(image, "n_frames", 1) != 1:

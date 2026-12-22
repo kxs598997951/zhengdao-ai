@@ -1,4 +1,8 @@
 import tempfile
+import json
+import torch
+from safetensors.torch import save_file
+from zhengdao.checkpoint import fingerprint
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +28,15 @@ class JobTest(unittest.TestCase):
                 self.assertEqual(jobs.status()['status'],'failed')
                 self.assertEqual(Jobs(root,root/'models').status('round-1')['status'],'unknown')
                 (folder/'result.json').write_text('{}')
+                self.assertEqual(jobs.status()['status'],'invalid')
+                self.assertEqual(jobs.status(verify=False)['status'],'published_unchecked')
+                with self.assertRaises(ValueError): jobs.start(root/'db',dict(req,name='round-2',previous='round-1'))
+                output=folder/'output'; output.mkdir()
+                (output/'job.json').write_text('{}')
+                for kind,weight,key in [('vision','adapter_model.safetensors','weights_sha256'),('generation','pytorch_lora_weights.safetensors','adapter_sha256')]:
+                    candidate=output/kind; candidate.mkdir()
+                    save_file({'fixture':torch.ones(1)},str(candidate/weight))
+                    (candidate/'training.json').write_text(json.dumps(dict(status='candidate_unverified',parameter_evidence={'changed':True},**{key:fingerprint(candidate/weight)})))
                 self.assertEqual(jobs.status()['status'],'candidate_unverified')
                 jobs.start(root/'db',dict(req,name='round-2',previous='round-1'))
                 self.assertIn('generation_parent',(jobs.root/'round-2'/'request.json').read_text())

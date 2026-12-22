@@ -170,7 +170,17 @@ def main():
     parser.add_argument('--experimental-sam2', type=Path, help='本地可信 SAM2 checkpoint，仅实验测试')
     parser.add_argument('--sam2-config', default='configs/sam2.1/sam2.1_hiera_l.yaml')
     parser.add_argument('--sam2-device', choices=('cpu','cuda','mps'), default='cpu')
+    parser.add_argument('--experimental-vision-base', type=Path)
+    parser.add_argument('--experimental-vision-adapter', type=Path)
     args=parser.parse_args()
+    if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
+        parser.error('候选视觉模型必须同时指定基础权重与适配器。')
+    vision_worker = None
+    if args.experimental_vision_adapter:
+        from .adapter_chat import CandidateVision
+        vision_worker = CandidateVision(args.experimental_vision_base, args.experimental_vision_adapter)
+        # Isolate experimental feedback from the stable learning corpus.
+        args.personal_dir = args.personal_dir / 'experimental-vision'
     predictor = None
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2
@@ -178,7 +188,11 @@ def main():
     from .model_registry import Registry
     adapter=Registry(args.personal_dir/"generation_registry.json",args.models/"sdxl").current()
     root=tk.Tk()
-    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base", predictor=predictor))
+    if vision_worker is not None:
+        root.title("正道的光 AI — 未验收视觉候选")
+    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base", predictor=predictor, vision_worker=vision_worker))
+    if vision_worker is not None:
+        root.title("正道的光 AI — 未验收视觉候选")
     root.mainloop()
 
 

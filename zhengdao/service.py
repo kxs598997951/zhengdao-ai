@@ -12,23 +12,25 @@ from .deployment import active, vision_paths, VISION
 
 
 class Studio:
-    def __init__(self, models, data_dir, adapter=None, adapter_mode=None, predictor=None):
+    def __init__(self, models, data_dir, adapter=None, adapter_mode=None, predictor=None, vision_worker=None):
         self.personal = Personal(data_dir)
         models = Path(models)
         binary = models/"runtime"/("llama-server.exe" if sys.platform == "win32" else "llama-server")
         gen = models/"sdxl"
         self.profile = active(models)
-        vision = vision_paths(models)
+        vision = vision_paths(models) if vision_worker is None else ()
+        self.vision_mode = 'experimental_peft' if vision_worker is not None else 'base_gguf'
+        required = [binary, *vision] if vision_worker is None else []
         self.editor = None
         self.adapter = adapter
         self.adapter_mode = adapter_mode or ('experimental' if adapter else 'base')
         if adapter and not (Path(adapter)/"pytorch_lora_weights.safetensors").is_file():
             raise ValueError("未找到指定的 LoRA 适配器。")
-        if self.profile["sdxl"] and all(x.is_file() for x in [binary, *vision, *(gen/name for name in XL_FILES)]):
-            self.editor = Editor(ManagedVision(binary, *vision), XL(gen, adapter), predictor=predictor)
+        if self.profile["sdxl"] and all(x.is_file() for x in [*required, *(gen/name for name in XL_FILES)]):
+            self.editor = Editor(vision_worker if vision_worker is not None else ManagedVision(binary, *vision), XL(gen, adapter), predictor=predictor)
 
     def status(self):
-        state = {"ready": False, "lora": bool(self.adapter), "adapter_mode": self.adapter_mode}
+        state = {"ready": False, "lora": bool(self.adapter), "adapter_mode": self.adapter_mode, "vision_mode": self.vision_mode}
         if not self.editor:
             return dict(state, message="本次部署未启用 SDXL 或模型不完整；基础编辑仍可使用。")
         try:
@@ -75,6 +77,6 @@ class Studio:
         outcome = self.editor.run(frame, req["prompt"], mask, padding=req.get("padding"), reference=ref,
                                   feather=req.get("feather", 0), match=req.get("match") is True)
         outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter), adapter_mode=self.adapter_mode,
-                              model="SDXL inpainting 0.1", vision=f"Qwen3-VL-{VISION[self.profile['vision']]} Q4_K_M")
+                              model="SDXL inpainting 0.1", vision_mode=self.vision_mode, vision=("Qwen3-VL PEFT candidate" if self.vision_mode == "experimental_peft" else f"Qwen3-VL-{VISION[self.profile['vision']]} Q4_K_M"))
         return handler.data({"ticket": store.remember(outcome), "report": outcome.report})
 

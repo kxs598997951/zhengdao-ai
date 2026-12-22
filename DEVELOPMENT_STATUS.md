@@ -386,3 +386,7 @@
 
 ## V0.1.8-dev.98
 - zd98_reg 恢复当前prepare-full.py（Git blob 07cdd01799721f75bd545e6b73f6b23a651759d1）及原版test_bootstrap.py。首轮8项中6通过、2错误：旧测试未模拟新增硬件探测子进程且断言旧参数。修正夹具，保留真实choose及CPU不准备SDXL、显式训练资产参数断言。全恢复范围实际204项（203通过、1跳过、0失败，17.965秒），无两类警告。真实本地HTTP下载、断点及SHA校验，硬件与安装模拟。94/99测试文件，93个完整通过，test_training仍跳过；剩5个download_queue、download_sources、environment_reuse、model_switch、pipeline。正式启动链和真实模型未验证，阶段10未关闭。生产逻辑未改。
+
+## V0.1.8-dev.99
+- zd99_reg 恢复原版test_download_sources.py、test_environment_reuse.py、dependency_check.py、probe-python.py及四个requirements清单，8个Git blob逐一核对dev98一致。下载源8项通过（4.057秒），环境复用8项通过（0.019秒）。真实本地HTTP 503/断线/续传及文件校验；安装命令和硬件模拟。
+- Xvfb全恢复范围实际220项（219通过、1跳过、0失败，23.960秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。96/99常规测试文件，95个完整通过；剩download_queue、model_switch、pipeline未恢复，test_training缺依赖跳过。仅版本与记录更新，生产逻辑未改。正式启动链及真实模型未验证，阶段10未关闭。

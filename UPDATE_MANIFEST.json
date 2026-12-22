@@ -1,0 +1,1401 @@
+{
+  "base": "36f1d1c970eb954b418ee115f6e6b22e1fec7f12",
+  "head": "f4614addc4e615091f1d920e855e18235c544d85",
+  "version": "0.1.8-dev.108",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "sha": "e6c9e9cff8d3c36f5afd05a3414d692e343fb526",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "DEVELOPMENT_STATUS.md",
+      "sha": "5b07e4f1d7274a0ebb13d425a5665381e388ee49",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "README.md",
+      "sha": "5fbc14f138c6ca72f4b46671e04de231dd78a6c5",
+      "mode": "100644",
+      "previous_sha": "91fb853a1a3ecb68f63fbe39dea340cb5b8b5d0e"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "sha": "fcc8fda99bb96a1cf1a68e12291331a6a8e9dc72",
+      "mode": "100644",
+      "previous_sha": "9b2a36f98662651145acb31ba13a6a4889f25795"
+    },
+    {
+      "path": "docs/DEPLOY.md",
+      "sha": "227c95e6ec323620543a536d26c2599cf16890ac",
+      "mode": "100644",
+      "previous_sha": "b7b1699c8baded02c082461f0db90f8e9f2605ae"
+    },
+    {
+      "path": "docs/PROGRESS.md",
+      "sha": "ce6e5af03f93939cf47efb58070c967006ea61d6",
+      "mode": "100644",
+      "previous_sha": "5ef9a7bf03e194532bd32c2b8f1a8c7aa1bd91b3"
+    },
+    {
+      "path": "docs/QUALITY.md",
+      "sha": "5b387fa54a1eb8fb24757bdc5a3d233a3395aff0",
+      "mode": "100644",
+      "previous_sha": "6513268170bf07f9078294c0e4c9688fd15dbf15"
+    },
+    {
+      "path": "docs/VERIFICATION.md",
+      "sha": "c27c1a841593df83c52b5e3cef6c15dfee54188c",
+      "mode": "100644",
+      "previous_sha": "775d09d2277833260e8dfa79f8442aded09fdc96"
+    },
+    {
+      "path": "scripts/bootstrap.py",
+      "sha": "7d1729ee5763230bdf005d327b03b9bb1c2c1797",
+      "mode": "100644",
+      "previous_sha": "3d3cac82bdd6b933926d3ede706f46631c79d4d2"
+    },
+    {
+      "path": "scripts/prepare-full.py",
+      "sha": "07cdd01799721f75bd545e6b73f6b23a651759d1",
+      "mode": "100644",
+      "previous_sha": "62e9c9dc663d0b6dd46769b7c1be31b8794e1ff5"
+    },
+    {
+      "path": "tests/approval_fixture.py",
+      "sha": "deb9c5836a02743f569307182747fb6da0009070",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/check_native_desktop.py",
+      "sha": "9c60333a9fa18c76d0553e4691d60c12aa8efd36",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/check_native_startup.py",
+      "sha": "7d292b7ef31d136d572862ab5b01be93006535f4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_adapter_chat.py",
+      "sha": "a8fa58d6f8073a42e962f7d014cc30fc1df981c9",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_approval_gate.py",
+      "sha": "98b808c9fa47e5b339a9c6017c5aa0b74a92deeb",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_auto_audit.py",
+      "sha": "bad7f7a5437f9d7bb1ca19ee12af99af2aa55e90",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_batch_labels.py",
+      "sha": "cdf1c52ff2e017b55944e2fbbfae6c1069f4fbd0",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_bootstrap.py",
+      "sha": "1c05325acea02e4b7b17d67159fb39bd3c9e6516",
+      "mode": "100644",
+      "previous_sha": "fe22d6e9ae595a4f0348a3cb96bb87e345a1e7b9"
+    },
+    {
+      "path": "tests/test_closed_loop.py",
+      "sha": "8de2ee2e1732bf5cdb8aa3c05bd4bc916642a4e9",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_corpus_admission.py",
+      "sha": "78ab3d13486af6900ba3106214933f046130a550",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_deployment.py",
+      "sha": "6d86ec778aac37035207dde80b561222d0c3a701",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_evaluation_gate.py",
+      "sha": "bd3ee989cccdec1e0fbf67f0cbdb2d50b0037aed",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_evaluation_jobs.py",
+      "sha": "a207ee3931b1fefba29f924a7bb7c68168e00f88",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_external_edits.py",
+      "sha": "df98682563cf48e1ce716c40d75198c5969afaeb",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_external_inference.py",
+      "sha": "1dfb2075ea3b27fc9b377c5b54007b2309a3f77a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_feedback_export.py",
+      "sha": "2d89a2fdd63b16acbf5407ad6603daa5d6d18c44",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_file_input.py",
+      "sha": "8ad0d6ba3c4d0fd6598f615d5e34671990cc5b2a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generalization.py",
+      "sha": "15f5672bd606a939ff7e9692638bc6e595eecf17",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_alignment.py",
+      "sha": "bc2766b937da0423b3decafc59f26a85bcf74da2",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_comparison.py",
+      "sha": "c29500605c27946036d68a5f7313ba3708ca5cb3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_condition.py",
+      "sha": "a274c5d54cd52617548134ec4d76135f2ca166d2",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_corpus.py",
+      "sha": "d0c632ef7fa918acc913a30db5e045a0fcf961b7",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_eval.py",
+      "sha": "a9f22c980a57f04c912660f845ce1a31d7502a62",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_objective.py",
+      "sha": "afe2d7189c7e759ad1a52d1d8cc9754da316b33a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_generation_replay.py",
+      "sha": "f61cbc683778094969c58e2c618f55a9c01c1ae3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_image_budget.py",
+      "sha": "b2d6beacc13af826eff0df3ff4a091af669ed966",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_inference_binding.py",
+      "sha": "0925a8103da4b4a032aba77aaddbe5c77738587a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_intake.py",
+      "sha": "ad6c9d8345d84d113b77935d1cd37add28f263d6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_intent.py",
+      "sha": "72489fe5dd853bd9be5d114b869fb3a85a5c6027",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_isolated.py",
+      "sha": "99d649da2bc1a96e6bb066a9ede6aea61cd577e8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_job_guard.py",
+      "sha": "3cba62f5d7fb70e746e711723ba43fb5d69f0a8d",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_label_review.py",
+      "sha": "7b75e52550d6f4afde02ad30f0c09013d0eea986",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_audit_config.py",
+      "sha": "8f2a00f909a14d83500caf250810f8196b1232fe",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_center.py",
+      "sha": "217682efd2dc96ac493d6283740883cfe194b2f6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_corpus.py",
+      "sha": "94a0d47559081e0df8f6a5bbda1983b1047725b6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_evaluation.py",
+      "sha": "02e039d2146648741a0106a57ae44229adcfd8ee",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_jobs.py",
+      "sha": "9c516d01fd440d9146cd18d86fd9a20198e7e2e8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_pipeline.py",
+      "sha": "d517336455a0fe1001d2586aef39b2a2999aa6e6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_policy.py",
+      "sha": "0d11f183e9bc208f806717db187cb7c4bf8c9811",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_run.py",
+      "sha": "fb78159261bc4ff4ba8a7c2b1a95298d1d231ee4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_learning_versions.py",
+      "sha": "408c840c7ff8470f4240b145f8bf528de7cc94f7",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_locator.py",
+      "sha": "1f218c87f0cf7aa6cfd911947680f3b8e8e75ab8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_model_guard.py",
+      "sha": "e1f193b7f97c98a699e50722a04ef35ce81ed9f2",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_model_identity.py",
+      "sha": "512f7802fe03a9d35488177fcde6625a11648b74",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_model_registry.py",
+      "sha": "9f081b693cccb91fbe11f410843c0eac12ad9290",
+      "mode": "100644",
+      "previous_sha": "96dcea3d27f12ff6db65d97b3f5b51b793232924"
+    },
+    {
+      "path": "tests/test_native_actions.py",
+      "sha": "b5b5a87d8ad7648fbbafa7dead6f60bd60ace0b7",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_native_core_pipeline.py",
+      "sha": "b15c8375a3c26be3d1f224e1c3d6ac3a165ee874",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_native_integration.py",
+      "sha": "349930036a7e0ea0319a310d5286cda5d9ae712f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_native_options.py",
+      "sha": "46be6dd59520d38f6a935e14f6eeac9e2621dc00",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_native_panel.py",
+      "sha": "c6e795c7b0ddb33de63f302ccceb542a271e537a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_native_runtime.py",
+      "sha": "3c1284902256bbc06c08b0c50e3eecb944c96624",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_parameter_evidence.py",
+      "sha": "0ee1fab93ed942d0cb5c0ac0294c4b2a236bd492",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_pipeline.py",
+      "sha": "487cd6618da44c7ee0efb6b7f95d6dddbedc761e",
+      "mode": "100644",
+      "previous_sha": "cbb4d3f22bc1d0a7b11ba94cc3f3a35d3f7dc8fe"
+    },
+    {
+      "path": "tests/test_quality.py",
+      "sha": "7010af1ff9a6e6762ca3b88fa6a0d1b2061f8959",
+      "mode": "100644",
+      "previous_sha": "d18bdfad7b5e866de68677d603be216e4a5d528f"
+    },
+    {
+      "path": "tests/test_quant_forward.py",
+      "sha": "187ee8eeec7b7e712a6635cc24f165e6c58ad91c",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_quant_integration.py",
+      "sha": "3f8fe07851a0c7b5a004ef90e770c665ed50b98d",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_quant_quality.py",
+      "sha": "92b65dbe90190b29cc1053b67230c4b540546bd2",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_raw_input.py",
+      "sha": "50ca51152a4861351692bb93e3982e03627f8cf0",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_registry_binding.py",
+      "sha": "f8c64fd2ca57877d700554cb42de0f085c32400d",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_regression.py",
+      "sha": "c8bf835db233dd449ddd134c62683f29058e63ce",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_report_view.py",
+      "sha": "22f4c6015290b50f3b88f83fde79acd6449bb246",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_resume_policy.py",
+      "sha": "8816fa9909654377a74366953f5a2580a2845ef8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_reviewer_provenance.py",
+      "sha": "67f6d3507700e9d468a680938be23425ddd4b73b",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_sam_runtime.py",
+      "sha": "af35c3e99ca84cd037552b69ffc4ecb55144b58a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_audit.py",
+      "sha": "5a87d84b6ed03e9a6aec2854f5f6f0f729536da3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_batch_audit.py",
+      "sha": "c6b9e0269c27c41a0fbdd8de92d203de79b5a8f4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_candidates.py",
+      "sha": "c5867e39da9908f2f3a274bddfb853485d696a83",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_context.py",
+      "sha": "98fc3e4b41375f69652acd7ac8d46bbc1e23cd0f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_export.py",
+      "sha": "69368a357db9eb1796f91bcf76c5b6f38fd30a17",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_semantics.py",
+      "sha": "34d41a2a707da03938ae9c17a2a3da522dbfe178",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_scene_snapshot.py",
+      "sha": "03cce9524cff867064a38735e09cb24685bf4367",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_segmentation.py",
+      "sha": "dee8584733c14707915c25a206cffec721605a68",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_semantic_evaluation.py",
+      "sha": "eb66a800212f683f43649af80a6434279717b43e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_semantic_tasks.py",
+      "sha": "4f8257dacc3920b1f51084d73db461c6a074507a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_signature_compat.py",
+      "sha": "0ff98ce6cef097aefe4fe02e6914b9fdb2638532",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_staged_training.py",
+      "sha": "4c7e35584bab49821394dc4c05be3d79183466b5",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_train_memory.py",
+      "sha": "ad89cfba3e6472a91c72f3db9cb7f937fb9b0d74",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_training.py",
+      "sha": "3506dfe5235106b899e5102cae182ce03bb1dbfb",
+      "mode": "100644",
+      "previous_sha": "229b2e07f5031cf934cb06feff51569913c97673"
+    },
+    {
+      "path": "tests/test_version.py",
+      "sha": "18fa778a5fcabf6fe40c08515f5bbe6ab616418a",
+      "mode": "100644",
+      "previous_sha": "befddddd29d25f3b76016ec8f9620f8e46d08d88"
+    },
+    {
+      "path": "tests/test_vision_comparison.py",
+      "sha": "4915ec47e41150609e67dfdef916674accb19f4d",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_fit.py",
+      "sha": "f0f51f17f970f4a6a8767c014dff2def676e772a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_gpu.py",
+      "sha": "0b1e1b5bba5d1764e3c17ee8d0b489fb8ad64c7e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_inputs.py",
+      "sha": "d1a05ad188834c2b1cd35b226258d10cf90b1630",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_learning.py",
+      "sha": "5c441e1fab09e829bd36211d865201b63b111fd6",
+      "mode": "100644",
+      "previous_sha": "7f0467b8c57c5f02a4564286ce9725fea99acf76"
+    },
+    {
+      "path": "tests/test_vision_nf4.py",
+      "sha": "6b4c3548cddab1465475cf2aff80abaafbc5645c",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_registry.py",
+      "sha": "d341ef9842e6d51bb60e0b4c4ae93c89a17019dd",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_screen.py",
+      "sha": "ab04a8cbc44bd4ae537fb16a33d2f27f43c32c80",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_vision_weights.py",
+      "sha": "fd45baf8019437720b9f232a927cc9b1ed12a7ce",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_xl_disk.py",
+      "sha": "31c803c98871059272efda7a4f94f619f882593e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_xl_quant.py",
+      "sha": "79e4e6ef1862462b11415608f9c865dccd541c06",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_xl_retry.py",
+      "sha": "2ffe8f7566742aedf2b06f7daa5483e7070d1670",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "tests/test_xl_stream.py",
+      "sha": "46dd2fad1879a3fb12e54799a8de89565b12a73f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "vision-alternatives.lock.json",
+      "sha": "32cac5a98549fe772860778c60cfbf9ec41977c5",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/__init__.py",
+      "sha": "1def076705bf40450bfe9598d89d7bc19805b09f",
+      "mode": "100644",
+      "previous_sha": "732b6df61ab5d25599f397d53ced9bb1129adef0"
+    },
+    {
+      "path": "zhengdao/accumulation.py",
+      "sha": "606054ac8e797baca2a447f7a53320268d4665c0",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/adapter_chat.py",
+      "sha": "d2c04deb754ee158149591e809b5f5a71bcf8bd5",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/adaptive_training.py",
+      "sha": "ba187daec488aa0620f3529412e95820e8c9495a",
+      "mode": "100644",
+      "previous_sha": "d8cb907afdfafb5f51d6a8c7bee318e8ae8fac69"
+    },
+    {
+      "path": "zhengdao/app.py",
+      "sha": "389745ffd7cad938507abcb87ce4722e281c3ada",
+      "mode": "100644",
+      "previous_sha": "414c72a2dcdd39a125d0d8448372bee6dd86d4da"
+    },
+    {
+      "path": "zhengdao/approval_gate.py",
+      "sha": "a2aebaa132682475f8f5387444def09314bdb8ed",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/batch_corpus.py",
+      "sha": "d32b61e2ae9012b247769d7dfccd99a65e081be4",
+      "mode": "100644",
+      "previous_sha": "a98ee43d184f9f7c49cfbf5ab3f89f2bbde32848"
+    },
+    {
+      "path": "zhengdao/batch_labels.py",
+      "sha": "f8b4fc8cddfdd9a2e10f5d585545159879513dab",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/core.py",
+      "sha": "c44ca38be985e196b982055d08594b8254cddf75",
+      "mode": "100644",
+      "previous_sha": "181240b2dbccf7518f1cd7779c0fdb03c0c2297d"
+    },
+    {
+      "path": "zhengdao/deployment.py",
+      "sha": "17a78f36b20f5e99fe4029b17eb369d76c58054a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/desktop.py",
+      "sha": "4ff373e2a9de1d240173024ee04a13b40fa30f67",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/evaluation_gate.py",
+      "sha": "d38a45edc708bceddd88a447d5bad712f0bab38b",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/evaluation_jobs.py",
+      "sha": "aa41faf3de012e30dbee175d7c569258177a36d4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/external_inference.py",
+      "sha": "9d5f727fbf66f4dd613d41ebbff3ad6fef03923e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/feedback_export.py",
+      "sha": "9e128c5d9311e9672da58c74d1b058f554bf1790",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generalization.py",
+      "sha": "3a54a66ce478e1b5592248a33db00ba63d367cb8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_alignment.py",
+      "sha": "eb9d05b427b4313b733de1f628471fbd7111cc4e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_comparison.py",
+      "sha": "0e16a03f93d45cc4c17721173e06e6e7fdcf0a50",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_condition.py",
+      "sha": "e85fb152cf25c8af4ae84e37885335edfe55458a",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_eval.py",
+      "sha": "bd71a6ba5cafa6facdc8dccf9c2829cea9bbde1e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_objective.py",
+      "sha": "26d56ea98474f77edd0352e7b9c7d225145eeadf",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_replay.py",
+      "sha": "e4679b4b06a677851af0b4a0810274c8ff2c2ebc",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/generation_weights.py",
+      "sha": "6e2f8b492c7c6e13b8ddc0125e333d96f7f71390",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/hardware.py",
+      "sha": "575e8f924fb113427b3a054418d9762ea28033fe",
+      "mode": "100644",
+      "previous_sha": "6c3478bb088be468d004c79e7b7616690dc70cd5"
+    },
+    {
+      "path": "zhengdao/image_budget.py",
+      "sha": "4feb4f42bff844d369c6abe1b3d1f5e48c5516f2",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/inference_binding.py",
+      "sha": "be28f1d67a68ce5a1916d262f65b23b61c983e76",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/intake.py",
+      "sha": "35f8bdff0655a5b09a450a864add6a6d3df2b5f8",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/intent.py",
+      "sha": "58fdd62e06024b55226c35f24edb5a39f0e7865b",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/isolated.py",
+      "sha": "30d967caaf982d76d87f8e532c06b526572036f4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/job_guard.py",
+      "sha": "3c91e89152b396dfe1c848ec8cabe4d869eb6648",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/label_audit.py",
+      "sha": "513b03bb0354b7f9c8b00e2d4c67f68f28c14b42",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/label_review.py",
+      "sha": "5c3109105d98e6b4d461b8a39b19abcad6eb2c1f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_audit_config.py",
+      "sha": "77671a8478a4b00508beedb7cbd61035cade0315",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_center.py",
+      "sha": "d14301c986dde882baf5f17f46bd47bfbc14823c",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_corpus.py",
+      "sha": "cac9b74b4163050af07337eb4d9e1a94ecd328f4",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_evaluation.py",
+      "sha": "827a657d586f39044f628a2cc0951d554397e172",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_jobs.py",
+      "sha": "59ae1966892d9d07d6dab1c40b2c5e46315eb533",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_run.py",
+      "sha": "f3f3008387dceeb8254c57d3b9f4ce447f8eb2ac",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/learning_versions.py",
+      "sha": "84f3e5f087fc4b0678127b2e33908a62bbb42b62",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/local_engines.py",
+      "sha": "4ba3fec164560570d14f29c96cf65104339d4b69",
+      "mode": "100644",
+      "previous_sha": "493fac4ba65fb6e445556cd7459f7f795583e566"
+    },
+    {
+      "path": "zhengdao/locator.py",
+      "sha": "93dc9252fa1fd072d8b7cc361577b8c24c6bdb69",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/model_guard.py",
+      "sha": "212298176a3ff3cdb8442fb1712c0787954e5a29",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/model_identity.py",
+      "sha": "e9c985e02ee1b845655e465d608d1df61ec2d282",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/model_registry.py",
+      "sha": "c71b6d3bb22442ebbc411c912a57aa770d04e7da",
+      "mode": "100644",
+      "previous_sha": "1d55e155b5bd51701060278c981f39fe3a1eeb3b"
+    },
+    {
+      "path": "zhengdao/native_actions.py",
+      "sha": "ab6903710d333354b21fa0c0a8a08929a43813e3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/native_learning.py",
+      "sha": "a11e538e98422616f5a4efadac651aef9d075932",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/native_options.py",
+      "sha": "9d7939c4549af07b42dc33c7b119c1ed4a2680e7",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/native_runtime.py",
+      "sha": "090d4bd487322ad7e6405054edff9e2acbd2ed57",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/parameter_evidence.py",
+      "sha": "997d425261da8491c9726948cf00be31b726d590",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/photo_labels.py",
+      "sha": "87699cf03b11c4cf0d7c1caff1581d9ccd1e0121",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/quality.py",
+      "sha": "601d79f22b03c20d0061fc08058faa10f1f57e2b",
+      "mode": "100644",
+      "previous_sha": "975d58398f175ac51cbec682c7b94c2bac729d3b"
+    },
+    {
+      "path": "zhengdao/quant_forward.py",
+      "sha": "80c9c9e2d39aaa9cc9be816d542c3aea1f6a50fb",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/quant_quality.py",
+      "sha": "9c29f4c77a943befef6bb13be37c55fb39105f4c",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/raw_input.py",
+      "sha": "5dbccab79c84ed1a7d166f6d1f39573ff43b45e6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/registry_binding.py",
+      "sha": "42be09f4bb79a84ed524f813e5c8df0415d396c1",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/regression.py",
+      "sha": "f1555e0b959f658ba21a13990ad0160c69639097",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/replay.py",
+      "sha": "dbe2bc925c5374b89efd1f5560b8a6972861ce45",
+      "mode": "100644",
+      "previous_sha": "37dcbbf5ccd053bc44e6758bc026c49159371746"
+    },
+    {
+      "path": "zhengdao/report_view.py",
+      "sha": "27f1fc349099a2500c44bcb988abef0f91060704",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/resume_policy.py",
+      "sha": "2c2351fa9910eaad31aee4235f8c06a83be08f1f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/reviewer_provenance.py",
+      "sha": "7585422b0ce78f23aff82405f1cd1230c2933ec1",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/sam_runtime.py",
+      "sha": "1281c2cdad4bad7f776c7c2f585460c71b82c0f3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_audit.py",
+      "sha": "7c5eaccf540972fa804ba92ce5d1b2777ba312dc",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_batch_audit.py",
+      "sha": "2213dc7f2820a2be29ccd5755f6fd180a5903c5f",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_candidates.py",
+      "sha": "e82a723cf221b11caaab1856507100611acb7523",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_context.py",
+      "sha": "23fd0e1a8158bfa4ef0416314c4eca64632b2efb",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_export.py",
+      "sha": "3349718405e671deccaae2c1565be0678b134ddd",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_semantics.py",
+      "sha": "f8151b28b43c76c8413c06ba6790e2dfb8234d64",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/scene_snapshot.py",
+      "sha": "63f6a0c604ce4a1b50fa11f191d4e95aa217bb84",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/segmentation.py",
+      "sha": "a915b3b08a0fd531bf6c2855cc7905f8b7d1152e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/semantic_evaluation.py",
+      "sha": "cc95ac92140849e3373444f3b2761df8b908e3d9",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/semantic_tasks.py",
+      "sha": "0ec845566c4b7cc20f16f6d5c2a4ba820c7e2fbd",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/service.py",
+      "sha": "c8a53653a905992e84b650fa17d6c69c8a48e609",
+      "mode": "100644",
+      "previous_sha": "9aef3e5d5c4b1a20a335e2b2e5ac2df212cf26ee"
+    },
+    {
+      "path": "zhengdao/train.py",
+      "sha": "355f2b908a2ba5a4cd423979e1cb71b700dc2fc9",
+      "mode": "100644",
+      "previous_sha": "1740f729eb2860412ba84e0301c41e057d998164"
+    },
+    {
+      "path": "zhengdao/train_memory.py",
+      "sha": "22fa4f8cab75d93ee915d755f0509b9cf296bc57",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_comparison.py",
+      "sha": "f2e0431a286339955b6546c6e67c9ef06ab7ff36",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_fit.py",
+      "sha": "2930be6fcbafc35ac4b05f15d2747dd19e0a17b9",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_gpu.py",
+      "sha": "93ac96e680dbae83133d516e3d7e8ef04c238c17",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_inputs.py",
+      "sha": "e8582a6bd67c3237a94686a3e4d3587b5c6f2b56",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_learning.py",
+      "sha": "5ec00a0b04b5debe69fd108fcd1cbd49daa50ea3",
+      "mode": "100644",
+      "previous_sha": "d44f8eba715ab7b232f762111b3b91c452e9c660"
+    },
+    {
+      "path": "zhengdao/vision_nf4.py",
+      "sha": "9b4e107b571829fa8143334bf96e9a8b82016d7e",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_registry.py",
+      "sha": "765f2cb7c558c233bf4b6ddc865e399f9985be68",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_screen.py",
+      "sha": "ff225503d9fbfffe84ca8858c43b8d178ab2cbb5",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/vision_validation.py",
+      "sha": "f7284e63fcfc8a621f94a11544f3462fe623f1f6",
+      "mode": "100644",
+      "previous_sha": "f2185002400fbf8078709a695c043ee17e70c1a6"
+    },
+    {
+      "path": "zhengdao/vision_weights.py",
+      "sha": "b33ccb2cfe571255a81df370336cba2ca31d3aad",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/xl.py",
+      "sha": "eaffd4c11a5f2431a5556b8c789fb803203db70d",
+      "mode": "100644",
+      "previous_sha": "3b441c67915c583285ffbafa97ef7063712ce7df"
+    },
+    {
+      "path": "zhengdao/xl_disk.py",
+      "sha": "51e0d87690b6c1ae7aa6cae4c9c797def5a236ee",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/xl_quant.py",
+      "sha": "b8008efddc85cc4883a5892f3acac1bb3be29cd6",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/xl_retry.py",
+      "sha": "9d600accbf900deda4f62a9497b77f92261ad9c3",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/xl_stream.py",
+      "sha": "fcd027ec3f6528cf251961bc7cdd403301d4fd7c",
+      "mode": "100644",
+      "previous_sha": null
+    },
+    {
+      "path": "zhengdao/xl_worker.py",
+      "sha": "fd6da3d7efefe84cec3d4533dedf0619b499992c",
+      "mode": "100644",
+      "previous_sha": null
+    }
+  ],
+  "delete": [
+    {
+      "path": "tests/browser-tools.cjs",
+      "sha": "97f3bb81f2200cd833e7d40f869cd63e640e9f86"
+    },
+    {
+      "path": "tests/browser.cjs",
+      "sha": "d579185c11038fedda85fe4560f42df4d5658b0d"
+    },
+    {
+      "path": "tests/check-browser.sh",
+      "sha": "59f7e02641c2e6f01e4185efe45ff40d783e4b30"
+    },
+    {
+      "path": "tests/check-full-browser.sh",
+      "sha": "957f6f3b8f1d10f3ac300d3418e5933475e27216"
+    },
+    {
+      "path": "tests/check_quality_browser.py",
+      "sha": "900cbc722ee31bc8eae14e30fddde194f262b7a4"
+    },
+    {
+      "path": "tests/full-browser.cjs",
+      "sha": "0ebef6b06d3e19941c5adfbb4e402edabcdfe70d"
+    },
+    {
+      "path": "tests/quality-browser.cjs",
+      "sha": "ed48e416297d8ff4bb468c7938c89365b0d1c25e"
+    },
+    {
+      "path": "zhengdao/web/app.js",
+      "sha": "6d3cec3c494bd18ede50225e395d28c0692fb456"
+    },
+    {
+      "path": "zhengdao/web/index.html",
+      "sha": "51f74c21e10d176f94399ca048c0fba375377d7e"
+    },
+    {
+      "path": "zhengdao/web/style.css",
+      "sha": "7636d7c9e5f35ad1da3c08e0dc84006e1fe7c92c"
+    }
+  ],
+  "unchanged": [
+    {
+      "path": ".gitignore",
+      "sha": "02da1ead4ae72eb985efe8cda716fb72fe8c57e1"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "sha": "860ca11520151ed14e9a4a2a7c95d21e6df3eccc"
+    },
+    {
+      "path": "config.example.json",
+      "sha": "9e4c57a8cde5cd1b796b8215741ef6229e0798a0"
+    },
+    {
+      "path": "docs/ADAPTIVE_TRAINING.md",
+      "sha": "9a93f0b2dd023b9550e3b38d7d9aa0e5390e980e"
+    },
+    {
+      "path": "docs/BATCH_CORPUS.md",
+      "sha": "f7d779399adeac680f6bc18bee18109e173a0df9"
+    },
+    {
+      "path": "docs/CONTINUAL_TRAINING.md",
+      "sha": "56d79e621e3205a85d53653aac1032b839f8f616"
+    },
+    {
+      "path": "docs/LEARNING_VALIDATION.md",
+      "sha": "18cb2758cb30104dac3fe10870968616eb96a811"
+    },
+    {
+      "path": "docs/MODEL_REGISTRY.md",
+      "sha": "31db14752c873e4920d2a407d2f8b9df440b56be"
+    },
+    {
+      "path": "docs/VERSIONING.md",
+      "sha": "83312e457f296f43ad15df0cbfc56019b2180765"
+    },
+    {
+      "path": "docs/VISION_LEARNING.md",
+      "sha": "e33b938b9e82f588d14755af933c06fabd6e52d5"
+    },
+    {
+      "path": "docs/VISION_VALIDATION.md",
+      "sha": "c81e1f10bcab2f2b116444c1f48c71fc5d1172f9"
+    },
+    {
+      "path": "models.lock.json",
+      "sha": "1a3606c424d3de2d47df92cf10c929f3492f2d80"
+    },
+    {
+      "path": "quality.lock.json",
+      "sha": "ac7dbf37024fdac82d928573d3af66928b21259c"
+    },
+    {
+      "path": "requirements-full.txt",
+      "sha": "338d0f70181f2669b28940a9184e1e94ecc417bf"
+    },
+    {
+      "path": "requirements-lama.txt",
+      "sha": "b1e0a96288ce55ec5041db55adcd06b2563c440b"
+    },
+    {
+      "path": "requirements-quality.txt",
+      "sha": "f3f8ec6049d02bee97615bda261766c5cb19c557"
+    },
+    {
+      "path": "requirements.txt",
+      "sha": "f8fd11504cb4622eeff3dbe8ee790503d45360b0"
+    },
+    {
+      "path": "scripts/dependency_check.py",
+      "sha": "1224d02eca4c0e9b13a5e66788407f2f59fd8d6b"
+    },
+    {
+      "path": "scripts/download-lama.py",
+      "sha": "8f7a709124fc00e7ee99aa5a2db15949b17b978d"
+    },
+    {
+      "path": "scripts/download_progress.py",
+      "sha": "fc2513484c0667b200cf477a81bb001e5704036d"
+    },
+    {
+      "path": "scripts/probe-python.py",
+      "sha": "03be3b2b0ef879f5436efd91b8b63528c1b25f66"
+    },
+    {
+      "path": "scripts/seed-configs.json",
+      "sha": "0bf5ac8d36880e2ba8b4a2cd535f4b238d142621"
+    },
+    {
+      "path": "scripts/start-mac.sh",
+      "sha": "4aa6f9971c4f66e6ce9f625566bb7f8ac6b0cc8e"
+    },
+    {
+      "path": "scripts/start-windows.ps1",
+      "sha": "03662979f8b75e7e340e7444c45a6e659b20e45c"
+    },
+    {
+      "path": "tests/test_adaptive_training.py",
+      "sha": "3c99b5b111f3d51fbacaef9119bca3000dc874ef"
+    },
+    {
+      "path": "tests/test_batch_corpus.py",
+      "sha": "f76fbd2da95d8e7a548f292565c8fd057a40c242"
+    },
+    {
+      "path": "tests/test_checkpoint_replay.py",
+      "sha": "2ce95561de0b5468e439e9c015c9bbd4e83404f2"
+    },
+    {
+      "path": "tests/test_console_progress.py",
+      "sha": "1604a5e8d65ca1d80f2cb3c87418d95f896d077b"
+    },
+    {
+      "path": "tests/test_download_queue.py",
+      "sha": "8e61e6f09b3c3e1fe3a6f0ec03e1a9915952bceb"
+    },
+    {
+      "path": "tests/test_download_sources.py",
+      "sha": "4357fb80a56b1ac8cdce9785cf5c3bdc4f0225cf"
+    },
+    {
+      "path": "tests/test_environment_reuse.py",
+      "sha": "fdfd23f547fac914aab32d03eec04a9dcdc5e52f"
+    },
+    {
+      "path": "tests/test_model_switch.py",
+      "sha": "b2ef289c5b55cf23331386c32e98695295cb97db"
+    },
+    {
+      "path": "tests/test_training_schedule.py",
+      "sha": "735585815cb5171c715c4b960039b7ec456a8285"
+    },
+    {
+      "path": "tests/test_validation.py",
+      "sha": "c7185b34523d0979749eae9153653f0cefac6e7e"
+    },
+    {
+      "path": "tests/test_vision_eval.py",
+      "sha": "070406eb88c2fe82fac3ac138f5dd86d68878104"
+    },
+    {
+      "path": "tests/test_vision_validation.py",
+      "sha": "0d186a95cb70d8cca9eb16c3b47370f3c96f456e"
+    },
+    {
+      "path": "vision-training.lock.json",
+      "sha": "f8c1b7cf07ed2480d6c4e6de658f3c89ca97c861"
+    },
+    {
+      "path": "workflows/sdxl-inpaint.api.json",
+      "sha": "72ca0743d76203925e001ae867d1a98b59a6fd24"
+    },
+    {
+      "path": "zhengdao/checkpoint.py",
+      "sha": "097d2902fa5110901de437809c87780cb82641ae"
+    },
+    {
+      "path": "zhengdao/corpus.py",
+      "sha": "7f2263009ecf360965b02ec78a17745f31748ede"
+    },
+    {
+      "path": "zhengdao/engines.py",
+      "sha": "e04adc0b65e6cb3b180b8fb70e19531f5c22420e"
+    },
+    {
+      "path": "zhengdao/evaluate_corpus.py",
+      "sha": "b5d8eb4bb99b5d656c4732ec4ec7107dc0b5ec8e"
+    },
+    {
+      "path": "zhengdao/personal.py",
+      "sha": "e782622db1beb6fd42edd3dd18c652501d09af34"
+    },
+    {
+      "path": "zhengdao/training_schedule.py",
+      "sha": "88551e8a4bd105dc9e3e43fd088054b069c204a1"
+    },
+    {
+      "path": "zhengdao/validation.py",
+      "sha": "907ee659dfc0dc1c7db171e355979fd442730719"
+    },
+    {
+      "path": "zhengdao/vision_eval.py",
+      "sha": "ede1f6fcbf5aa8df5dfb9874edde10ea3c2536ef"
+    },
+    {
+      "path": "启动正道的光AI.cmd",
+      "sha": "973e41c4aadbcf6e32a0887a1680da93c743635c"
+    },
+    {
+      "path": "启动正道的光AI.command",
+      "sha": "0cc5b46d07c26a7c2f03eb314122231a8b1506de"
+    }
+  ]
+}

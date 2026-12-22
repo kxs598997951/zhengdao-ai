@@ -365,3 +365,6 @@
 
 ## V0.1.8-dev.92
 - zd92_reg 恢复8个历史测试文件及5个源码模块，13个文件逐一核对dev91 Git blob一致：INT8量化、量化质量筛查、磁盘空间、资源失败重试、训练轮次、Safetensors缓存、断点恢复及历史留出保护。首轮143项通过（6.433秒），扩大后149项通过（6.363秒），DeprecationWarning作为错误、ResourceWarning全部显示，未出现警告。实际CPU小模型及模拟资源条件，未执行真实SDXL/CUDA。生产逻辑无改动，仅版本与验证记录更新。75/99个常规测试文件，剩24个；正式客户端启动链及全量回归待验证，阶段10未关闭。
+
+## V0.1.8-dev.93
+- zd93_reg 恢复8个历史测试文件（version、vision_gpu、vision_nf4、image_budget、locator、isolated、batch_corpus、validation）及8个源码文件（含原版__init__），逐一核对dev92 Git blob。实际回归155→160→163→167项全部通过，最终8.719秒；83/99常规测试文件，剩16个。DeprecationWarning作为错误、ResourceWarning全部显示，日志未见警告。真实CPU、PNG、独立子进程及模拟资源估算；非真实GPU/NF4训练。仅更新版本与记录，未修改生产逻辑。正式启动链及剩余回归未完成，阶段10未关闭。

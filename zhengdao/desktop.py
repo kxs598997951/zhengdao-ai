@@ -15,15 +15,18 @@ from .service import Studio
 
 
 class Desktop:
-    def __init__(self, root, studio):
+    def __init__(self, root, studio, actions=None):
         self.root, self.studio = root, studio
+        self.actions = actions
         self.path = self.result = self.ticket = None
         self.mask = self.preview = self.photo = None
         self.busy = False
         self.last = None
-        root.title("正道的光 AI "+__version__+" | 桌面实验版")
+        root.title("正道的光 AI "+__version__+" | 本地客户端")
         root.geometry("1100x820")
-        bar=ttk.Frame(root); bar.pack(fill="x",padx=10,pady=8)
+        tabs=ttk.Notebook(root); tabs.pack(fill="both",expand=True)
+        editor=ttk.Frame(tabs); tabs.add(editor,text="智能修图")
+        bar=ttk.Frame(editor); bar.pack(fill="x",padx=10,pady=8)
         self.buttons=[]
         for label, fn in [("打开原图",self.open),("清除选区",self.clear),
                           ("高质量编辑",self.edit),("保存结果",self.save),
@@ -32,19 +35,23 @@ class Desktop:
         self.brush=tk.IntVar(value=18)
         ttk.Label(bar,text="画笔").pack(side="left")
         ttk.Scale(bar,from_=3,to=80,variable=self.brush).pack(side="left")
-        self.prompt=tk.Text(root,height=3); self.prompt.pack(fill="x",padx=10)
+        self.prompt=tk.Text(editor,height=3); self.prompt.pack(fill="x",padx=10)
         self.prompt.insert("1.0","")
-        self.canvas=tk.Canvas(root,bg="#252525",highlightthickness=0)
+        self.canvas=tk.Canvas(editor,bg="#252525",highlightthickness=0)
         self.canvas.pack(fill="both",expand=True,padx=10,pady=8)
         self.canvas.bind("<Button-1>",self.paint)
         self.canvas.bind("<B1-Motion>",self.paint)
         self.canvas.bind("<ButtonRelease-1>",lambda e:setattr(self,"last",None))
         self.status=tk.StringVar(value="打开原图并输入中文指令；未标记时尝试自动定位。")
         ttk.Label(root,textvariable=self.status,wraplength=1000).pack(fill="x",padx=10,pady=8)
+        if actions is not None:
+            from .native_learning import LearningPanel
+            learning=ttk.Frame(tabs);tabs.add(learning,text="模型学习中心")
+            self.learning=LearningPanel(learning,actions,self.task,self.status)
         root.protocol("WM_DELETE_WINDOW",self.close)
 
     def close(self):
-        if self.busy:
+        if self.busy or (self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy())):
             messagebox.showinfo("任务运行中","请等待模型进程退出后关闭。")
             return
         self.studio.personal.forget()
@@ -129,7 +136,12 @@ class Desktop:
             frame=load_image_file(path)
             if frame.rgb.shape[:2]!=self.shape:raise ValueError("原图尺寸已变化，请重新打开。")
             area=np.asarray(mask.resize(frame.rgb.shape[1::-1],Image.Resampling.NEAREST))>0 if mask is not None else None
-            outcome=self.studio.editor.run(frame,instruction,area,feather=2)
+            from contextlib import nullcontext
+            guard=self.actions.lease(self.actions.jobs.lock) if self.actions else nullcontext()
+            if self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy()):
+                raise ValueError("模型训练或评估正在运行")
+            with guard:
+                outcome=self.studio.editor.run(frame,instruction,area,feather=2)
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
         def done(value):
@@ -176,10 +188,6 @@ def main():
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
         parser.error('候选视觉模型必须同时指定基础权重与适配器。')
     override = (args.experimental_vision_base, args.experimental_vision_adapter) if args.experimental_vision_adapter else None
-    if override is None and not args.experimental_sam2:
-        # The normal desktop launcher opens the same local workspace, not a second UI.
-        from .app import main as browser_main
-        return browser_main(['serve','--open','--models',str(args.models),'--personal-dir',str(args.personal_dir)])
     predictor = None
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2
@@ -189,7 +197,21 @@ def main():
     root=tk.Tk()
     if override is not None:
         root.title("正道的光 AI — 未验收视觉候选")
-    Desktop(root,Studio(args.models,predictor=predictor,**selected))
+    studio=Studio(args.models,predictor=predictor,**selected)
+    from .learning_center import LearningCenter
+    from .learning_jobs import Jobs
+    from .evaluation_jobs import Evaluations
+    from .learning_versions import Versions
+    from .native_actions import NativeActions
+    from .job_guard import lease
+    from .local_engines import ManagedVision
+    worker=studio.editor.worker if studio.editor and isinstance(studio.editor.worker,ManagedVision) else None
+    jobs=Jobs(selected['data_dir'],args.models)
+    def release():
+        studio.personal.forget()
+    actions=NativeActions(LearningCenter(selected['data_dir'],worker),jobs,Evaluations(jobs),
+                          Versions(selected['data_dir'],args.models,jobs),lease=lease,release=release)
+    Desktop(root,studio,actions)
     if override is not None:
         root.title("正道的光 AI — 未验收视觉候选")
     root.mainloop()

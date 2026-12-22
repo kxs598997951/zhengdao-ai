@@ -5,6 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 from .checkpoint import fingerprint, tree_snapshot
+from .registry_binding import require_training_weight
 
 WEIGHT = 'pytorch_lora_weights.safetensors'
 
@@ -43,6 +44,7 @@ class Registry:
         meta = read_json(adapter/'training.json')
         result = read_json(report)
         weight = fingerprint(adapter/WEIGHT)
+        require_training_weight(meta, weight)
         if meta.get('status') != 'candidate_unverified' or meta.get('base_snapshot') != tree_snapshot(self.base):
             raise ValueError('Candidate base or training metadata mismatch')
         if (result.get('schema') != 1 or result.get('adapter_sha256') != weight

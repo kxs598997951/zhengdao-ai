@@ -17,7 +17,7 @@ class ModelRegistry(unittest.TestCase):
     def candidate(self, version, passed=True):
         path = self.root/version; path.mkdir()
         (path/WEIGHT).write_bytes(version.encode())
-        (path/'training.json').write_text(json.dumps(dict(status='candidate_unverified',base_snapshot=tree_snapshot(self.base))))
+        (path/'training.json').write_text(json.dumps(dict(status='candidate_unverified',base_snapshot=tree_snapshot(self.base),adapter_sha256=fingerprint(path/WEIGHT))))
         report = path/'report.json'
         report.write_text(json.dumps(dict(schema=1,adapter_sha256=fingerprint(path/WEIGHT),samples=25,
             reconstruction_screen_passed=passed,semantic_review_required=True)))

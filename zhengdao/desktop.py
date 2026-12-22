@@ -179,14 +179,12 @@ def main():
     if args.experimental_vision_adapter:
         from .adapter_chat import CandidateVision
         vision_worker = CandidateVision(args.experimental_vision_base, args.experimental_vision_adapter)
-        # Isolate experimental feedback from the stable learning corpus.
-        args.personal_dir = args.personal_dir / 'experimental-vision'
     predictor = None
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2
         predictor = LocalSAM2(args.experimental_sam2, args.sam2_config, args.sam2_device)
-    from .model_registry import Registry
-    adapter=Registry(args.personal_dir/"generation_registry.json",args.models/"sdxl").current()
+    from .registry_binding import resolve_generation
+    adapter, args.personal_dir = resolve_generation(args.personal_dir, args.models, vision_worker is not None)
     root=tk.Tk()
     if vision_worker is not None:
         root.title("正道的光 AI — 未验收视觉候选")

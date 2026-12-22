@@ -8,6 +8,7 @@ from pathlib import Path
 
 def run_stage(module, request, arrays=None):
     import numpy as np
+    from .xl_retry import StageError
     with tempfile.TemporaryDirectory(prefix='zhengdao-stage-') as temp:
         root = Path(temp)
         (root/'request.json').write_text(json.dumps(request, ensure_ascii=False), encoding='utf-8')
@@ -27,6 +28,7 @@ def run_stage(module, request, arrays=None):
             raise ValueError(f'模型子进程异常退出（{code}），请检查命令行日志。')
         report = json.loads(report_path.read_text(encoding='utf-8'))
         if code or not report.get('ok'):
-            raise ValueError(report.get('error') or f'模型子进程失败（{code}）')
+            raise StageError(report.get('error') or f'模型子进程失败（{code}）',
+                             resource=report.get('resource') is True)
         result = root/'result.npy'
         return report, np.load(result, allow_pickle=False) if result.is_file() else None

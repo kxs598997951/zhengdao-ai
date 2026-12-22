@@ -11,3 +11,8 @@
 - 任务1：AdamW 禁用 foreach/fused，减少临时分配；每步清理梯度及中间张量；在 PEFT 原始命名空间验证 LoRA B 权重非零及全部权重有限，避免依赖 Diffusers 转换后的键名。
 - 实际执行 CPU PyTorch 单元测试 2 项通过：python -m unittest -v test_train_memory（隔离目录，仅 helper 和测试）。对应 Git blob SHA：helper 22fa4f8cab75d93ee915d755f0509b9cf296bc57，test ad89cfba3e6472a91c72f3db9cb7f937fb9b0d74。
 - 当前容器没有 diffusers、peft；真实 SDXL 训练、显存峰值及完整回归未执行，任务1仍未验收。后续继续任务2及集成验证，不得将 CPU 小张量测试等同 SDXL 实机。
+
+## V0.1.8-dev.11
+- 任务2：SDXL 首次使用完整工作尺寸，确认内存不足后在全新子进程中重试卸载策略，再尝试紧凑尺寸。非资源错误直接报告，不静默重试；异常退出无明确资源证据也不自动降级。
+- 本地执行 python -m unittest discover -s tests -v（仅 xl_retry helper 和测试的隔离目录）：3 项通过。Git blob SHA helper 6ce92886e05730d29006da0cd727e286dba1a019，test 0d1bb893b2e0c2495756747bab202ba7cda028fd。
+- 未验证实际 SDXL 子进程、GPU 资源峰值及图像质量。量化、磁盘权重卸载仍未实现；任务1真实训练仍待验证。当前容器无 diffusers/peft。

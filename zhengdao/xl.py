@@ -5,8 +5,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .hardware import recover_oom, probe
-from .image_budget import canvas_size, compact_for
+from .hardware import schedule, probe
+from .image_budget import canvas_size
+from .xl_retry import retry_stage
 
 XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
             "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
@@ -41,23 +42,26 @@ class XL:
     def generate(self, rgb, mask, prompt, negative, seed):
         from .isolated import run_stage
         self.policies = []
-        report, result = run_stage("zhengdao.xl_worker", {
-            "path": str(self.path.resolve()), "adapter": str(Path(self.adapter).resolve()) if self.adapter else None,
-            "prompt": prompt, "negative": negative, "seed": seed
-        }, {"rgb": rgb, "mask": mask})
-        self.policies = report["policies"]
+        def attempt(mode):
+            self.policies.append("attempt:" + mode)
+            return run_stage("zhengdao.xl_worker", {
+                "path": str(self.path.resolve()), "adapter": str(Path(self.adapter).resolve()) if self.adapter else None,
+                "prompt": prompt, "negative": negative, "seed": seed, "mode": mode
+            }, {"rgb": rgb, "mask": mask})
+        report, result = retry_stage(attempt)
+        self.policies.extend(report["policies"])
         if result is None or result.shape != rgb.shape or result.dtype != np.uint8:
             raise ValueError("模型子进程返回了无效图像。")
         return result
 
-    def _generate_local(self, rgb, mask, prompt, negative, seed):
+    def _generate_local(self, rgb, mask, prompt, negative, seed, mode='full'):
         self.policies = []
 
         def sample(policy):
             import torch
             from diffusers import StableDiffusionXLInpaintPipeline
             resources = probe()
-            compact = compact_for(resources, policy)
+            compact = mode == 'compact'
             image, matte, crop = model_inputs(rgb, mask, compact=compact)
             self.policies.append(f"{policy}:{image.width}x{image.height}")
             print(f"SDXL {policy}: {image.width}x{image.height}; RAM {resources.free_ram:.2f} GiB; VRAM {resources.free_vram}", flush=True)
@@ -92,5 +96,7 @@ class XL:
             finally:
                 pipe.maybe_free_model_hooks()
 
-        return recover_oom(sample)
+        if mode not in ('full', 'offload', 'compact'):
+            raise ValueError('Invalid SDXL retry mode')
+        return sample(schedule(probe(), retry=mode != 'full'))
 

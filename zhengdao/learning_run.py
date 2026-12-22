@@ -72,3 +72,17 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         if meta.get('status')!='candidate_unverified' or meta.get('parameter_evidence',{}).get('changed') is not True or not expected or fingerprint(weight)!=expected:
             raise ValueError('训练器未发布有效候选记录：'+name)
     return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}
+
+
+def prepare_and_run(database, corpus, models, vision_base, output, *, auditor=None,
+                    previous=None, seed=42, side=768, variants=3, runner=subprocess.run, **options):
+    """One entry point for new corpus construction and sequential training."""
+    from .learning_corpus import prepare
+    from .vision_learning import load_dataset
+    if Path(output).exists():
+        raise ValueError('新任务不能覆盖已有输出')
+    if side not in (512,768):
+        raise ValueError('当前生成训练器不支持该分辨率')
+    prepare(database,corpus,previous=previous,seed=seed,side=side,variants=variants,auditor=auditor)
+    load_dataset(Path(corpus)/'vision'/'dataset.jsonl')
+    return run(corpus,models,vision_base,output,runner=runner,**options)

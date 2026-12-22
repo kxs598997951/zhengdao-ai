@@ -8,6 +8,7 @@ from .batch_corpus import digest, signature, write_samples
 from .corpus import decode
 from .label_review import connection
 from .photo_labels import validate_labels, FIELDS
+from .label_audit import validate_evidence
 
 
 def files(root):
@@ -19,7 +20,7 @@ def files(root):
     return result
 
 
-def prepare(database, output, previous=None, seed=42, side=768, variants=3):
+def prepare(database, output, previous=None, seed=42, side=768, variants=3, auditor=None):
     output = Path(output).resolve()
     if output.exists() or side not in (512,768,1024) or not 1<=variants<=16:
         raise ValueError('需要新目录及有效训练配置')
@@ -51,6 +52,16 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                 answer=validate_labels(json.loads(row['answer'])); fields=json.loads(row['fields'])
                 if not fields or not set(fields)<=FIELDS.keys(): raise ValueError('无有效审核字段')
                 labels={k:answer[k] for k in fields}
+            auto={}
+            if auditor is not None and (d not in records or records[d]['split']=='train'):
+                missing=set(FIELDS)-set(labels)-set(records.get(d,{}).get('labels',{}))
+                if missing:
+                    with decode(Path(row['source'])) as im:
+                        if digest(im)!=d: raise ValueError('原图已变化')
+                        for k,e in auditor(db,im,d).items():
+                            if k in missing:
+                                auto[k]=validate_evidence(e,k,e['value'],d)
+                                labels[k]=e['value']
             if d in records:
                 prior=records[d]['labels']
                 changed={k:v for k,v in labels.items() if k in prior and prior[k]!=v}
@@ -63,12 +74,12 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                     if records[d]['split']=='holdout':
                         skipped.append(dict(digest=d,reason='frozen_holdout_feedback'))
                     else:
-                        additions[d]=dict(labels=extra,model_id=row['model_id'],revision=row['revision'])
+                        additions[d]=dict(labels=extra,model_id=row['model_id'],revision=row['revision'],auto=auto)
                 continue
             with decode(Path(row['source'])) as im:
                 if digest(im)!=d: raise ValueError('原图已变化')
                 h=signature(im)
-            candidates[d]=dict(source=row['source'],dhash=h,labels=labels,model_id=row['model_id'],revision=row['revision'])
+            candidates[d]=dict(source=row['source'],dhash=h,labels=labels,model_id=row['model_id'],revision=row['revision'],auto=auto)
         # Flat mixed folders have no reliable session metadata. Cluster near duplicates;
         # the resulting split is provisional, not independent real-world acceptance.
         groups=[]
@@ -85,6 +96,10 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
         def write_labels(stream,d,p,group,split):
             for k,v in sorted(p['labels'].items()):
                 row=dict(split=split,group=group,task='photo_field_'+k,question='仅标注字段：'+k,images=[dict(path='images/'+d+'.png',label='原图')],answer={k:v},reviewed=True,source_digest=d,model_id=p['model_id'],review_revision=p['revision'])
+                if k in p.get('auto',{}):
+                    row['automatic_review']=p['auto'][k]
+                    row['model_id']=p['auto'][k]['teacher']['id']
+                    row['review_revision']=None
                 stream.write(json.dumps(row,ensure_ascii=False)+'\n')
         dataset=stage/'vision'/'dataset.jsonl'
         ledger=stage/'vision'/'corrections.json'
@@ -98,18 +113,22 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                     if row['split']!='train' or (d,k) in seen or row['answer']!={k:records[d]['labels'][k]}:
                         raise ValueError('历史监督记录不一致')
                     new=dict(row,answer={k:patch['labels'][k]},model_id=patch['model_id'],review_revision=patch['revision'])
+                    new.pop('automatic_review',None)
                     history.append(dict(before=row,after=new)); seen.add((d,k)); row=new
                 rewritten.append(json.dumps(row,ensure_ascii=False))
             if seen!={(d,k) for d,p in corrections.items() for k in p['labels']}:
                 raise ValueError('历史监督缺失')
             dataset.write_text('\n'.join(rewritten)+'\n',encoding='utf-8')
             ledger.write_text(json.dumps(history,ensure_ascii=False,indent=2),encoding='utf-8')
-            for d,p in corrections.items(): records[d]['labels'].update(p['labels'])
+            for d,p in corrections.items():
+                records[d]['labels'].update(p['labels'])
+                for k in p['labels']: records[d].get('auto',{}).pop(k,None)
         with dataset.open('a',encoding='utf-8') as stream:
             for d,p in additions.items():
                 record=records[d]
                 write_labels(stream,d,p,record['group'],record['split'])
                 record['labels'].update(p['labels'])
+                if p.get('auto'): record.setdefault('auto',{}).update(p['auto'])
             for g in groups:
                 split='holdout' if min(g) in held else 'train'
                 if old and any((candidates[d]['dhash']^p['dhash']).bit_count()<=3 for d in g for p in records.values() if p['split']=='holdout'):
@@ -122,6 +141,7 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                     write_samples(stage/'vision',stage/'generation',dict(path=name,digest=d,group=group,split=split),side,variants,seed)
                     write_labels(stream,d,p,group,split)
                     records[d]=dict(p,group=group,split=split)
+                    if not p.get('auto'): records[d].pop('auto',None)
         if not all(any(p['split']==s for p in records.values()) for s in ('train','holdout')): raise ValueError('缺少训练或留出数据')
         manifest=dict(settings=settings,photos=records,files=files(stage),split_provisional=True,skipped=skipped)
         (stage/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')

@@ -39,8 +39,9 @@ def require_corrected_history(parent, current, root):
     edges={}
     for entry in json.loads(ledger.read_text(encoding='utf-8')):
         before,after=entry['before'],entry['after']
-        mutable={'answer','model_id','review_revision'}
+        mutable={'answer','model_id','review_revision','automatic_review'}
         if ({k:v for k,v in before.items() if k not in mutable} != {k:v for k,v in after.items() if k not in mutable}
+                or 'automatic_review' in after
                 or before.get('split')!='train' or before.get('reviewed') is not True
                 or not before.get('task','').startswith('photo_field_') or before['answer']==after['answer']):
             raise ValueError('Invalid supervision correction')

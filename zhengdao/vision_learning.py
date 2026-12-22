@@ -30,6 +30,12 @@ def load_dataset(manifest):
                 or not isinstance(r["question"], str) or not r["question"].strip()):
             raise ValueError("需要人工复核的视觉任务标签、明确分组及训练/留出划分。")
         validate_task_answer(task, r["answer"])
+        if 'automatic_review' in r:
+            from .label_audit import validate_evidence
+            field=task.removeprefix('photo_field_')
+            if not task.startswith('photo_field_') or r.get('review_revision') is not None:
+                raise ValueError('无效自动审核监督')
+            validate_evidence(r['automatic_review'],field,r['answer'][field],r['source_digest'])
         items = r["images"]
         if not isinstance(items, list):
             raise ValueError("图像清单必须为列表。")
@@ -42,6 +48,8 @@ def load_dataset(manifest):
             with Image.open(p) as im:
                 im = ImageOps.exif_transpose(im).convert("RGB")
                 keys.append("image:" + hashlib.sha256(str(im.size).encode()+im.tobytes()).hexdigest())
+            if "automatic_review" in r and keys[-1] != "image:" + r["source_digest"]:
+                raise ValueError("自动审核原图指纹不一致")
             item["path"] = str(p)
         for key in keys:
             if owners.setdefault(key, split) != split:

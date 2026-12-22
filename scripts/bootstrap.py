@@ -19,7 +19,7 @@ ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"scripts"))
 from zhengdao import __version__
-from download_progress import Progress, PYPI, PYPI_MIRROR, mirrors_enabled, package_env
+from download_progress import Progress, PYPI, PYPI_MIRROR, mirrors_enabled, package_env, PreparationIncomplete
 
 PY=sys.executable
 TOOLS=ROOT/".bootstrap"
@@ -315,7 +315,11 @@ if __name__=="__main__":
         try:
             main()
         except KeyboardInterrupt:
+            print("\n已停止，已下载文件与断点保留。重新启动继续。",flush=True)
             sys.exit(130)
+        except PreparationIncomplete as exc:
+            print(f"\n资源准备未完成：{exc}",flush=True)
+            sys.exit(1)
         except Exception:
             traceback.print_exc()
             sys.exit(1)

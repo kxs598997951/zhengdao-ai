@@ -19,7 +19,8 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT/"scripts"))
-from download_progress import Progress, amount, open_url, sources
+from download_progress import (Progress, amount, open_url, sources, RouteHealth,
+                               ModelScopeCatalog, PreparationIncomplete)
 RELEASE="b13509"
 RUNTIMES={
     ("Darwin","arm64"):("macos-arm64.tar.gz",17855456,"f74ac1ef6a936a72ed52b052b1c591a5ac4b015151e156dab7533e1f475aa8ec"),
@@ -40,20 +41,68 @@ def check(file,size,sha):
         return hashlib.file_digest(f,"sha256").hexdigest()==sha
 
 
-def download(dst,url,size,sha,offline=False):
+def seed_config(dst,size,sha):
+    """Only materialize machine-readable bundled constants that match the original lock."""
+    if size>65536:
+        return False
+    seeds=json.loads((ROOT/"scripts"/"seed-configs.json").read_text(encoding="utf-8"))
+    raw=seeds.get(sha)
+    if not isinstance(raw,str):
+        return False
+    data=raw.encode("utf-8")
+    if len(data)!=size or hashlib.sha256(data).hexdigest()!=sha:
+        return False
+    dst.parent.mkdir(exist_ok=True,parents=True)
+    # Don't replace an existing partial file until the local seed has been validated.
+    tmp=dst.with_name(dst.name+".seed.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(dst)
+    print(f"内置配置已校验并补齐：{dst.name}（{size} 字节，零网络下载）",flush=True)
+    return True
+
+
+def download(dst,url,size,sha,offline=False,*,health=None,catalog=None):
     if dst.is_file() and dst.stat().st_size==size:
         print(f"检查本地文件 {dst.name}（校验完整性，不下载）",flush=True)
     if check(dst,size,sha):
         print(f"复用 {dst.name}",flush=True)
         return
+    if seed_config(dst,size,sha):
+        return
+    part=dst.with_name(dst.name+".part")
+    if check(part,size,sha):
+        part.replace(dst)
+        print(f"复用完整断点 {dst.name}",flush=True)
+        return
     if offline:
         raise ValueError(f"本地模型缺少或校验不通过：{dst.name}")
     dst.parent.mkdir(exist_ok=True,parents=True)
-    part=dst.with_name(dst.name+".part")
-    routes=sources(url)
-    attempts=max(6,3*len(routes))
-    for attempt in range(attempts):
-        source=routes[attempt%len(routes)]
+    routes=list(sources(url))
+    if catalog is not None:
+        candidate=catalog.candidate(url,size,sha)
+        if candidate and candidate not in routes:
+            # Keep the already proven HF mirror first. Use the verified domestic
+            # catalog candidate before requests to the official overseas host.
+            pos=next((i for i,r in enumerate(routes) if urlsplit(r).hostname=="huggingface.co"),len(routes))
+            routes.insert(pos,candidate)
+            print("魔搭文件元数据与锁定大小、SHA-256 一致，已加入候选源。",flush=True)
+    route_count=len(routes)
+    attempts=max(6,route_count)
+    rejected=set()
+    no_range=[]
+    last_error=OSError("各下载源暂不可用（网络冷却中）。")
+    # Reserve one bounded extra attempt to restart a known accessible, non-Range
+    # source only after every other candidate has had a chance to resume.
+    for attempt in range(attempts+1):
+        restarting=attempt==attempts
+        if restarting:
+            if not no_range:
+                break
+            source=no_range[0]
+        else:
+            source=routes[attempt%route_count]
+        if source in rejected or (not restarting and source in no_range) or (health is not None and not health.available(source)):
+            continue
         host=urlsplit(source).hostname
         try:
             offset=part.stat().st_size if part.exists() else 0
@@ -64,18 +113,22 @@ def download(dst,url,size,sha,offline=False):
             if offset<size:
                 if shutil.disk_usage(dst.parent).free < size-offset:
                     raise OSError("磁盘空间不足，无法完成当前文件。")
-                print(f"连接 {host}（尝试 {attempt+1}/{attempts}）：{dst.name}，"
-                      f"已保留 {amount(offset)} / {amount(size)}，最长等待 30 秒。",flush=True)
+                print(f"连接 {host}（尝试 {attempt+1}/{attempts+1}）：{dst.name}，"
+                      f"已保留 {amount(offset)} / {amount(size)}；连接/读取超时 25 秒。",flush=True)
+                print(f"  地址：{source}",flush=True)
                 request=urllib.request.Request(source,headers={"Accept-Encoding":"identity",
+                    "User-Agent":"ZhengdaoAI/0.1.5",
                     **({"Range":f"bytes={offset}-"} if offset else {})})
-                with open_url(request,timeout=30) as resp:
+                with open_url(request,timeout=25) as resp:
+                    if health is not None: health.succeeded(source)
                     if resp.status==206:
                         match=re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",resp.headers.get("Content-Range",""))
                         if not match or tuple(map(int,match.groups()))!=(offset,size-1,size):
                             raise ValueError("服务端返回了错误的断点位置或文件大小。")
                     elif resp.status==200:
                         if offset:
-                            if attempt<len(routes):
+                            if not restarting:
+                                no_range.append(source)
                                 raise ValueError("当前源不支持断点续传，先尝试其他下载源。")
                             print("可用源仍不支持断点续传；仅此文件从头下载。",flush=True)
                             offset=0
@@ -101,19 +154,26 @@ def download(dst,url,size,sha,offline=False):
             print(f"正在校验 {dst.name}（{amount(size)}）…",flush=True)
             if not check(part,size,sha):
                 part.unlink(missing_ok=True)
+                rejected.add(source)
                 raise ValueError("文件大小或摘要与锁定版本不一致，只重下当前文件。")
             part.replace(dst)
             print(f"已校验 {dst.name}",flush=True)
             return
         except (OSError,ValueError,http.client.HTTPException) as exc:
-            if attempt+1==attempts:
-                print(f"下载未完成：{dst.name}。已完成的其他文件和可用断点均保留；重新启动即可继续。",flush=True)
-                raise
-            delay=min(2**(attempt//len(routes)),8)
-            print(f"下载失败（{host}）：{exc}；{delay} 秒后自动换源/重试。",flush=True)
-            time.sleep(delay)
+            last_error=exc
+            if health is not None: health.failed(source,exc)
+            if isinstance(exc,urllib.error.HTTPError):
+                if exc.code in (401,403,404,410):
+                    rejected.add(source)
+                exc.close()
+            if attempt<attempts:
+                delay=min(2**(attempt//route_count),4)
+                print(f"下载失败（{host}）：{exc}；{delay} 秒后自动换源/重试。",flush=True)
+                time.sleep(delay)
+    print(f"本轮暂未完成：{dst.name}；保留断点，交给下载队列后续补齐。",flush=True)
+    raise last_error
 
-def install_runtime(models,offline=False):
+def install_runtime(models,offline=False,*,health=None):
     system=platform.system(); arch=platform.machine().lower()
     info=RUNTIMES.get((system,arch))
     if info is None:
@@ -135,7 +195,7 @@ def install_runtime(models,offline=False):
                     return
         except (ValueError,OSError):
             pass
-    download(archive,f"https://github.com/ggml-org/llama.cpp/releases/download/{RELEASE}/{name}",size,sha,offline)
+    download(archive,f"https://github.com/ggml-org/llama.cpp/releases/download/{RELEASE}/{name}",size,sha,offline,health=health)
     # Verified public archive. Isolate extraction and disallow escaping links or special files.
     with tempfile.TemporaryDirectory(dir=models,prefix=".llama-") as tmp_raw:
         temp=Path(tmp_raw)
@@ -253,27 +313,104 @@ def additional_bytes(models,rows):
     return remaining
 
 
-def prepare_group(models,rows,label,offline=False):
+class DownloadQueue:
+    """Persist only pending task identities and errors; never trust a prior success
+    record as proof of integrity. Each row is verified against the current lock.
+    """
+    def __init__(self,models,offline=False):
+        self.models,self.offline=models,offline
+        self.path=models/".download-queue.json"
+        try:
+            old=json.loads(self.path.read_text(encoding="utf-8"))
+            self.pending={k:str(v) for k,v in old.get("pending",{}).items()}
+        except (OSError,ValueError,TypeError,AttributeError):
+            self.pending={}
+        self.previous=set(self.pending)
+        self.health=RouteHealth()
+        self.catalog=ModelScopeCatalog()
+        self.failed={}
+        self.completed=set()
+        self.total={}
+    def save(self):
+        tmp=self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"version":1,"pending":self.pending},ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        tmp.replace(self.path)
+    def task(self,key,action,size=0):
+        self.total[key]=size
+        self.pending[key]="等待完成（中断后自动恢复）"
+        self.save()
+        try:
+            action()
+        except (OSError,ValueError,http.client.HTTPException,RuntimeError) as exc:
+            reason=str(exc)
+            self.pending[key]=reason
+            self.failed[key]=(action,size)
+            print(f"暂时跳过 {key}：{reason}；继续其他任务。",flush=True)
+        else:
+            self.pending.pop(key,None)
+            self.failed.pop(key,None)
+            self.completed.add(key)
+        self.save()
+        done=sum(self.total[key] for key in self.completed)
+        print(f"队列进度：已校验 {len(self.completed)}/{len(self.total)} 个已发现任务、"
+              f"{amount(done)}；当前待补齐 {len(self.failed)} 个。",flush=True)
+    def retry(self):
+        if not self.failed:
+            return
+        print(f"\n[集中补齐] 第一轮结束，重新尝试 {len(self.failed)} 个未完成任务。",flush=True)
+        # Give previously unreachable hosts another chance, with a fresh cooldown.
+        self.health.reset()
+        self.catalog.cache.clear()
+        for key,(action,size) in list(self.failed.items()):
+            self.task(key,action,size)
+    def finish(self):
+        # Stale keys from a different manifest do not count as missing resources.
+        self.pending={k:v for k,v in self.pending.items() if k in self.failed}
+        self.save()
+        if self.failed:
+            print(f"\n模型准备尚未完成：{len(self.completed)} 项已校验，{len(self.failed)} 项待补齐。",flush=True)
+            for key in self.failed:
+                print(f"  - {key}：{self.pending[key]}",flush=True)
+            print("已完成文件和可用断点均保留。下一次启动自动优先处理未完成文件，无需重装。",flush=True)
+            raise PreparationIncomplete(f"仍有 {len(self.failed)} 项资源缺失，尚不能启动完整工作台。"
+                                        f"详细清单：{self.path}")
+
+def prepare_group(models,rows,label,offline=False,*,queue):
     total=sum(row[4] for row in rows)
     needed=additional_bytes(models,rows)
     print(f"{label}：{len(rows)} 个文件，合计 {amount(total)}，预计仍需下载 {amount(needed)}（校验后确认）。",flush=True)
     if not offline and needed and shutil.disk_usage(models).free < needed+1024**3:
-        raise ValueError(f"磁盘空间不足，仍需至少 {needed/1024**3+1:.1f} GiB 空闲空间（不含训练输出）。")
-    done=0
+        raise PreparationIncomplete(f"磁盘空间不足，仍需至少 {needed/1024**3+1:.1f} GiB 空闲空间（不含训练输出）。")
+    # Previous failures have priority even if the last process was interrupted.
+    rows=sorted(rows,key=lambda row: f"{row[0]}/{row[3]}" not in queue.previous)
+    queue.total.update({f"{row[0]}/{row[3]}":row[4] for row in rows})
     for index,(group,repo,rev,name,size,sha) in enumerate(rows,1):
-        print(f"\n[{label} {index}/{len(rows)}] {group}/{name} | 已校验 {amount(done)} / {amount(total)}",flush=True)
-        download(models/group/name,f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true",size,sha,offline)
-        done+=size
-    print(f"{label}：{len(rows)}/{len(rows)} 已校验，{amount(done)} / {amount(total)}",flush=True)
+        key=f"{group}/{name}"
+        print(f"\n[{label} {index}/{len(rows)}] {key}",flush=True)
+        def action(group=group,repo=repo,rev=rev,name=name,size=size,sha=sha):
+            download(models/group/name,f"https://huggingface.co/{repo}/resolve/{rev}/{name}?download=true",
+                     size,sha,offline,health=queue.health,catalog=queue.catalog)
+        queue.task(key,action,size)
 
 def prepare(models,quality=True,training=True,offline=False):
     models.mkdir(parents=True,exist_ok=True)
-    # Do not let a missing training metadata request block inference downloads.
-    prepare_group(models,weights_for(models,quality,False,offline),"推理模型",offline)
+    queue=DownloadQueue(models,offline)
+    # No old success marker can represent the current integrity recheck.
+    for marker in (".full-ready",".quality-ready",".training-ready"):
+        (models/marker).unlink(missing_ok=True)
+    prepare_group(models,weights_for(models,quality,False,offline),"推理模型",offline,queue=queue)
     print("\n[本地视觉运行时]",flush=True)
-    install_runtime(models,offline)
+    queue.task("runtime/llama.cpp",lambda:install_runtime(models,offline,health=queue.health))
     if training:
-        prepare_group(models,training_weights(models,offline),"训练模型",offline)
+        # The metadata task includes preparing its discovered files, but those
+        # files have their own independent failures and are retried individually.
+        def training_tasks():
+            rows=training_weights(models,offline)
+            prepare_group(models,rows,"训练模型",offline,queue=queue)
+        queue.task("training/官方固定版本清单",training_tasks)
+    if not offline:
+        queue.retry()
+    queue.finish()
     (models/".full-ready").write_text(RELEASE+"\n")
     if quality:
         (models/".quality-ready").write_text(RELEASE+"\n")
@@ -295,6 +432,6 @@ def main():
 
 if __name__=="__main__":
     try: main()
-    except (OSError,ValueError) as exc:
+    except (OSError,ValueError,PreparationIncomplete) as exc:
         sys.exit(f"资源准备未完成：{exc}")
 

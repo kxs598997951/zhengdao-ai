@@ -1,25 +1,98 @@
 """Project-local download progress and source selection (no external dependencies)."""
 import os
+import json
+import socket
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlencode
 import urllib.request
 
 HF_MIRROR = "https://hf-mirror.com"
 PYPI_MIRROR = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
 PYPI = "https://pypi.org/simple"
 USTC_RELEASE = "https://mirrors.ustc.edu.cn/github-release"
-DIRECT_HOSTS = ("hf-mirror.com", "mirrors.tuna.tsinghua.edu.cn", "mirrors.ustc.edu.cn")
+DIRECT_HOSTS = ("hf-mirror.com", "mirrors.tuna.tsinghua.edu.cn", "mirrors.ustc.edu.cn",
+                "modelscope.cn", "www.modelscope.cn")
+MODELSCOPE_REPOS = {
+    "stable-diffusion-v1-5/stable-diffusion-inpainting": "benjamin-paine/stable-diffusion-v1-5-inpainting",
+    "diffusers/stable-diffusion-xl-1.0-inpainting-0.1": "AI-ModelScope/stable-diffusion-xl-1.0-inpainting-0.1",
+    "Qwen/Qwen3-VL-2B-Instruct-GGUF": "Qwen/Qwen3-VL-2B-Instruct-GGUF",
+    "Qwen/Qwen3-VL-8B-Instruct-GGUF": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+    "Qwen/Qwen3-VL-8B-Instruct": "Qwen/Qwen3-VL-8B-Instruct",
+}
+
+class PreparationIncomplete(RuntimeError):
+    """Expected provisioning failure; a concise summary is enough on console."""
+
+class RouteHealth:
+    """A transport failure cools down the host, not individual HTTP 403/404 responses."""
+    def __init__(self):
+        self.until={}
+    def available(self,url):
+        return time.monotonic()>=self.until.get(urlsplit(url).hostname,0)
+    def failed(self,url,exc):
+        if isinstance(exc,urllib.error.HTTPError):
+            return
+        reason=getattr(exc,"reason",exc)
+        if isinstance(reason,(TimeoutError,ConnectionError,socket.gaierror)) or getattr(reason,"winerror",None) in (10060,10061):
+            self.until[urlsplit(url).hostname]=time.monotonic()+60
+    def succeeded(self,url):
+        self.until.pop(urlsplit(url).hostname,None)
+    def reset(self):
+        self.until.clear()
+
+class ModelScopeCatalog:
+    """An independent catalog is a candidate only when its size AND SHA match our lock."""
+    def __init__(self):
+        self.cache={}
+    def candidate(self,url,size,sha):
+        if not mirrors_enabled() or len(sha)!=64:
+            return None
+        parsed=urlsplit(url)
+        if parsed.hostname!="huggingface.co" or "/resolve/" not in parsed.path:
+            return None
+        source_repo,rest=parsed.path.lstrip("/").split("/resolve/",1)
+        repo=MODELSCOPE_REPOS.get(source_repo)
+        if not repo or "/" not in rest:
+            return None
+        name=rest.split("/",1)[1]
+        if repo not in self.cache:
+            print(f"检查魔搭 ModelScope 可用文件清单：{repo}",flush=True)
+            endpoint=f"https://modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true"
+            try:
+                with open_url(urllib.request.Request(endpoint,headers={"User-Agent":"ZhengdaoAI/0.1.5"}),timeout=12) as response:
+                    data=json.loads(response.read(4*1024*1024+1))
+                files=data["Data"]["Files"]
+                self.cache[repo]={f["Path"]:(f.get("Size"),str(f.get("Sha256","")).lower())
+                                  for f in files if isinstance(f,dict) and isinstance(f.get("Path"),str)}
+            except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+                print(f"魔搭清单不可用，本次使用其他下载源：{exc}",flush=True)
+                self.cache[repo]={}
+        if self.cache[repo].get(name)!=(size,sha):
+            return None
+        query=urlencode({"Revision":"master","FilePath":name})
+        return f"https://modelscope.cn/api/v1/models/{repo}/repo?{query}"
+
 
 def mirrors_enabled():
     return os.environ.get("ZHENGDAO_OFFICIAL_ONLY") != "1"
 
 def sources(url):
-    """Only known mirrors, never arbitrary credential-bearing proxy URLs."""
-    if mirrors_enabled():
-        if url.startswith("https://huggingface.co/"):
-            return (HF_MIRROR + url.removeprefix("https://huggingface.co"), url)
-        if url.startswith("https://github.com/astral-sh/"):
-            return (USTC_RELEASE + url.removeprefix("https://github.com"), url)
+    """Try the working v0.1.4 endpoint first, then independent access variants.
+    Raw URLs are only used for textual files, never model binaries.
+    """
+    if url.startswith("https://huggingface.co/"):
+        plain=url.split("?",1)[0]
+        text_file=plain.lower().endswith((".json",".txt",".model",".jinja"))
+        paths=[url,plain]
+        if text_file:
+            paths.append(plain.replace("/resolve/","/raw/",1))
+        result=[]
+        if mirrors_enabled():
+            result.extend(HF_MIRROR+p.removeprefix("https://huggingface.co") for p in paths)
+        result.extend(paths)
+        return tuple(dict.fromkeys(result))
+    if mirrors_enabled() and url.startswith("https://github.com/astral-sh/"):
+        return (USTC_RELEASE + url.removeprefix("https://github.com"), url)
     return (url,)
 
 def open_url(request, timeout=30):

@@ -114,8 +114,8 @@ class DownloadTests(unittest.TestCase):
             self.assertIn("HTTPS_PROXY",os.environ)
     def test_inference_not_blocked_by_training_metadata(self):
         order=[]
-        with patch.object(assets,"weights_for",return_value=[]),patch.object(assets,"prepare_group",side_effect=lambda m,r,l,o:order.append(l)),patch.object(assets,"install_runtime",side_effect=lambda *a:order.append("runtime")),patch.object(assets,"training_weights",side_effect=OSError("metadata unreachable")):
-            with self.assertRaises(OSError):
+        with patch.object(assets,"weights_for",return_value=[]),patch.object(assets,"prepare_group",side_effect=lambda m,r,l,o,**kw:order.append(l)),patch.object(assets,"install_runtime",side_effect=lambda *a,**kw:order.append("runtime")),patch.object(assets,"training_weights",side_effect=OSError("metadata unreachable")):
+            with self.assertRaises(assets.PreparationIncomplete):
                 assets.prepare(self.root)
         self.assertEqual(order,["推理模型","runtime"])
         self.assertFalse((self.root/".training-ready").exists())

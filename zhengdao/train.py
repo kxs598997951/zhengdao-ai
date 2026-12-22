@@ -18,6 +18,7 @@ from .accumulation import windows, updates
 from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapshot, seed_step, fingerprint
 from .generation_replay import snapshot, parent_snapshot, restore_adapter, WEIGHT
 from .parameter_evidence import parameter_digest, require_change
+from .generation_objective import inpaint_loss
 
 
 def read_pair(folder, side):
@@ -97,17 +98,11 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
                 x.to(device=device, dtype=dtype) for x in samples[index])
             noise = torch.randn_like(target)
             t = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device)
-            noisy = scheduler.add_noise(target, noise, t)
-            model_input = torch.cat([noisy, mask, visible], dim=1)
             with plan.saved_tensors() if plan else nullcontext():
-                prediction = unet(model_input, t, encoder_hidden_states=embedding,
-                                  added_cond_kwargs={"text_embeds": pooled, "time_ids": times}).sample
-                loss = (((prediction.float()-noise.float())**2)*mask.float()).sum()/(mask.float().sum()*noise.shape[1])
-                if not torch.isfinite(loss):
-                    raise ValueError("训练出现非有限损失，未保存权重。")
+                loss = inpaint_loss(unet, scheduler, (target, visible, mask, embedding, pooled, times), noise, t)
                 (loss/len(group)).backward()
             total += loss.item()/len(group)
-            del prediction, loss, model_input, noisy, noise, t, target, visible, mask, embedding, pooled, times
+            del loss, noise, t, target, visible, mask, embedding, pooled, times
         torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
         optimizer.step()
         losses.append(total)

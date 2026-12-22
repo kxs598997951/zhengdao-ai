@@ -306,6 +306,7 @@ def main(argv=None):
         assets_module().prepare(models,quality=profile["sdxl"],training=args.training_assets,offline=args.offline,profile=profile)
     if args.prepare_only:
         return
+    run([PY,"-c","import tkinter; from PIL import ImageTk; print('Tk native client:', tkinter.TkVersion)"])
     env=os.environ.copy()
     env.update(HF_HUB_DISABLE_TELEMETRY="1",HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
     run([PY,"-m","zhengdao.desktop",*serve_args],env=env)

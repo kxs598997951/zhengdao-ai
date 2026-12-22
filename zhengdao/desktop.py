@@ -1,6 +1,7 @@
 """Experimental native local editor. No browser or HTTP image transport."""
 import argparse
 import threading
+import queue
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -21,6 +22,7 @@ class Desktop:
         self.path = self.result = self.ticket = None
         self.mask = self.preview = self.photo = None
         self.busy = False
+        self.completions=queue.Queue()
         self.last = None
         root.title("正道的光 AI "+__version__+" | 本地客户端")
         root.geometry("1100x820")
@@ -35,6 +37,22 @@ class Desktop:
         self.brush=tk.IntVar(value=18)
         ttk.Label(bar,text="画笔").pack(side="left")
         ttk.Scale(bar,from_=3,to=80,variable=self.brush).pack(side="left")
+        settings=ttk.Frame(editor);settings.pack(fill="x",padx=10)
+        self.mode=tk.StringVar(value="edit")
+        ttk.Radiobutton(settings,text="局部编辑",variable=self.mode,value="edit").pack(side="left")
+        ttk.Radiobutton(settings,text="生成式扩图",variable=self.mode,value="expand").pack(side="left")
+        self.padding=[]
+        for name in ("左","上","右","下"):
+            ttk.Label(settings,text=name).pack(side="left")
+            var=tk.StringVar(value="0");self.padding.append(var)
+            ttk.Entry(settings,textvariable=var,width=5).pack(side="left")
+        self.feather=tk.StringVar(value="2")
+        ttk.Label(settings,text="羽化").pack(side="left")
+        ttk.Entry(settings,textvariable=self.feather,width=4).pack(side="left")
+        self.match=tk.BooleanVar(value=True);self.reference=tk.BooleanVar(value=False)
+        ttk.Checkbutton(settings,text="色彩融合",variable=self.match).pack(side="left")
+        ttk.Checkbutton(settings,text="使用参考",variable=self.reference).pack(side="left")
+        ref=ttk.Button(settings,text="导入参考图",command=self.add_reference);ref.pack(side="left");self.buttons.append(ref)
         self.prompt=tk.Text(editor,height=3); self.prompt.pack(fill="x",padx=10)
         self.prompt.insert("1.0","")
         self.canvas=tk.Canvas(editor,bg="#252525",highlightthickness=0)
@@ -49,6 +67,8 @@ class Desktop:
             learning=ttk.Frame(tabs);tabs.add(learning,text="模型学习中心")
             self.learning=LearningPanel(learning,actions,self.task,self.status)
         root.protocol("WM_DELETE_WINDOW",self.close)
+        root.after(100,self.drain)
+        if actions is not None: root.after(500,self.poll_learning)
 
     def close(self):
         if self.busy or (self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy())):
@@ -64,11 +84,38 @@ class Desktop:
         def worker():
             try:
                 value=work()
-                self.root.after(0,lambda:self.finish(done,value,None))
+                self.completions.put((done,value,None))
             except Exception as exc:
                 msg=str(exc)
-                self.root.after(0,lambda:self.finish(done,None,msg))
+                self.completions.put((done,None,msg))
         threading.Thread(target=worker,daemon=True).start()
+
+    def drain(self):
+        try:
+            while True:
+                done,value,error=self.completions.get_nowait()
+                self.finish(done,value,error)
+        except queue.Empty:
+            pass
+        finally:
+            self.root.after(100,self.drain)
+
+    def poll_learning(self):
+        if not self.busy:
+            def work():
+                return self.actions.dispatch('job',{}),self.actions.dispatch('evaluation_status',{})
+            def done(data):
+                self.learning.apply_training(data[0]);self.learning.apply_evaluation(data[1])
+            self.task(work,done)
+        self.root.after(5000,self.poll_learning)
+
+    def add_reference(self):
+        paths=filedialog.askopenfilenames(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp")])
+        if not paths:return
+        def work():
+            for path in paths: self.studio.personal.add(load_image_file(path))
+            return len(paths)
+        self.task(work,lambda count:self.status.set(f"已导入 {count} 张本地参考图"))
 
     def finish(self,done,value,error):
         self.busy=False
@@ -128,7 +175,11 @@ class Desktop:
         instruction=self.prompt.get("1.0","end").strip()
         if not instruction:
             messagebox.showinfo("编辑","请输入中文修图指令。");return
-        path,mask=self.path,self.mask.copy() if self.mask.getbbox() else None
+        from .native_options import edit_options
+        try: options=edit_options(self.mode.get(),[v.get() for v in self.padding],self.feather.get(),self.match.get())
+        except ValueError as exc: self.status.set(str(exc));return
+        reference=self.reference.get()
+        path,mask=self.path,self.mask.copy() if self.mask.getbbox() and options["padding"] is None else None
         self.status.set("正在理解照片、生成及复核；详细资源信息见控制台。")
         def work():
             self.studio.personal.forget()
@@ -141,7 +192,7 @@ class Desktop:
             if self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy()):
                 raise ValueError("模型训练或评估正在运行")
             with guard:
-                outcome=self.studio.editor.run(frame,instruction,area,feather=2)
+                outcome=self.studio.editor.run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
         def done(value):

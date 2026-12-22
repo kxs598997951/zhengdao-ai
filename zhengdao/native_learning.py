@@ -17,6 +17,7 @@ class LearningPanel:
         self.models = []
         self.vars = {}
         self.eval_id = None
+        self.last_eval_report = None
         tabs = ttk.Notebook(parent)
         tabs.pack(fill='both', expand=True)
         self.material, self.training, self.evaluation = [ttk.Frame(tabs) for _ in range(3)]
@@ -183,7 +184,7 @@ class LearningPanel:
         p=self.evaluation
         self.field(p,'kind','模型类型','vision',choices=['vision','generation'])
         for key,title,path in [('external_root','独立测试照片','dir'),('cases','测试案例JSON','file'),('reviewer_binary','审核引擎','file'),('reviewer_model','审核模型','file'),('reviewer_projection','审核投影','file'),('reviewer_source','审核模型来源',None),('evaluated_source','被评估模型来源',None),('report','综合评估报告','file'),('version','版本名称',None),('reviewer','人工审核者',None),('notes','审核意见',None)]:
-            self.field(p,key,title,path=path)
+            self.field(p,'eval_'+key,title,path=path) if key in ('reviewer_binary','reviewer_model') else self.field(p,key,title,path=path)
         bar=ttk.Frame(p);bar.pack(fill='x')
         self.button(bar,'运行评估',self.start_evaluation)
         self.button(bar,'重试失败评估',lambda:self.call('retry_evaluation',dict(id=self.eval_id),self.apply_evaluation) if self.eval_id else None)
@@ -197,12 +198,15 @@ class LearningPanel:
         return dict(self.values(['kind','report','version','reviewer','notes']),name=self.vars['previous'].get())
 
     def start_evaluation(self):
-        req=dict(self.version_request(),**self.values(['external_root','cases','reviewer_binary','reviewer_model','reviewer_projection','reviewer_source','evaluated_source']))
+        req=dict(self.version_request(),**self.values(['external_root','cases','reviewer_projection','reviewer_source','evaluated_source']))
+        req.update(reviewer_binary=self.vars['eval_reviewer_binary'].get(),reviewer_model=self.vars['eval_reviewer_model'].get())
         self.call('evaluate',req,self.apply_evaluation)
 
     def apply_evaluation(self,data):
         self.eval_id=data.get('id')
-        if data.get('result',{}).get('report'): self.vars['report'].set(data['result']['report'])
+        report=data.get('result',{}).get('report')
+        if report and report!=self.last_eval_report:
+            self.vars['report'].set(report);self.last_eval_report=report
         self.set_text(self.eval_log,data.get('status','')+'\n'+data.get('log','')+'\n'+data.get('error',''))
 
     def poll_evaluation(self):
@@ -214,4 +218,5 @@ class LearningPanel:
 
     @staticmethod
     def set_text(widget,value):
-        widget.delete('1.0','end');widget.insert('1.0',value)
+        if widget.get('1.0','end-1c') != value:
+            widget.delete('1.0','end');widget.insert('1.0',value)

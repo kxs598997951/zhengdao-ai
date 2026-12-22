@@ -170,18 +170,31 @@ class ManagedVision:
         return decode_plan(self.chat(payload))
 
     def chat(self,payload,context=3072):
-        """Each request owns a short-lived, authenticated, CPU-only vision worker."""
+        """Try CUDA offload, then smaller offload, then CPU in separate workers."""
+        from .vision_gpu import candidates, free_cuda_mib
+        errors=[]
+        for binary,layers in candidates(self.binary,self.model.stat().st_size,
+                                        self.mmproj.stat().st_size,free_cuda_mib()):
+            print(f"视觉模型尝试 GPU 卸载层数：{layers}",flush=True)
+            try:
+                return self._chat_worker(payload,context,binary,layers)
+            except (ValueError,OSError) as exc:
+                errors.append(str(exc))
+                print(f"视觉运行失败（{layers} 层）：{exc}",flush=True)
+        raise ValueError("视觉模型所有运行策略失败："+errors[-1])
+
+    def _chat_worker(self,payload,context,binary,layers):
         # Ask OS for a localhost port; worker is the only listener after handoff.
         with socket.socket() as acceptor:
             acceptor.bind(("127.0.0.1",0));port=acceptor.getsockname()[1]
         base=f"http://127.0.0.1:{port}"
         token=secrets.token_hex(24)
-        args=[str(self.binary),"-m",str(self.model),"--mmproj",str(self.mmproj),"--host","127.0.0.1",
-              "--port",str(port),"-c",str(context),"-t",str(self.threads),"-ngl","0","--no-webui",
+        args=[str(binary),"-m",str(self.model),"--mmproj",str(self.mmproj),"--host","127.0.0.1",
+              "--port",str(port),"-c",str(context),"-t",str(self.threads),"-ngl",str(layers),"--no-webui",
               "--parallel","1","--api-key",token]
         # Strips inherited proxy variables for the private worker and forces CPU baseline portability.
         env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
-        child=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,cwd=self.binary.parent)
+        child=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,cwd=binary.parent)
         try:
             due=time.monotonic()+180
             while time.monotonic()<due:
@@ -199,7 +212,8 @@ class ManagedVision:
             # API key is per launch, never persisted or returned to the browser.
             return self.complete(base,token,payload)
         finally:
-            child.terminate()
+            if child.poll() is None:
+                child.terminate()
             try: child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill();child.wait()

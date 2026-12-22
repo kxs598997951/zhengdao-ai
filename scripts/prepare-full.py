@@ -234,6 +234,63 @@ def install_runtime(models,offline=False,*,health=None):
                 backup.replace(dst)
             raise
 
+CUDA_ARCHIVES = (
+    ("llama-b13509-bin-win-cuda-12.4-x64.zip",407798673,"088bf192c0bc6c0d51b3d2a136d0244666c8f2e131017de08a9f34b24b1ef399"),
+    ("cudart-llama-bin-win-cuda-12.4-x64.zip",391443627,"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"),
+)
+
+
+def install_cuda_runtime(models, offline=False, *, health=None):
+    dst = models/"runtime-cuda"
+    stamp = dst/".verified-files.json"
+    if stamp.is_file():
+        try:
+            record = json.loads(stamp.read_text(encoding="utf-8"))
+            if record["release"] == RELEASE and record["files"] and "llama-server.exe" in record["files"]:
+                if all((dst/name).is_file() and check(dst/name, item[0], item[1])
+                       for name,item in record["files"].items() if Path(name).name == name) and all(Path(n).name == n for n in record["files"]):
+                    print("复用已验证 CUDA 视觉运行时。",flush=True)
+                    return
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    with tempfile.TemporaryDirectory(dir=models,prefix=".cuda-runtime-") as raw:
+        stage=Path(raw)/"stage"
+        stage.mkdir()
+        for name,size,sha in CUDA_ARCHIVES:
+            archive=models/"runtime-cache"/name
+            download(archive,f"https://github.com/ggml-org/llama.cpp/releases/download/{RELEASE}/{name}",
+                     size,sha,offline,health=health)
+            with zipfile.ZipFile(archive) as z:
+                for member in z.infolist():
+                    if not (stage/member.filename).resolve().is_relative_to(stage) or stat.S_ISLNK(member.external_attr>>16):
+                        raise ValueError("CUDA 运行包包含异常路径。")
+                    if member.is_dir():
+                        continue
+                    name=Path(member.filename).name
+                    target=stage/name
+                    if target.exists():
+                        raise ValueError("CUDA 运行包文件重名："+name)
+                    with z.open(member) as src, target.open("wb") as out:
+                        shutil.copyfileobj(src,out)
+        if not (stage/"llama-server.exe").is_file():
+            raise ValueError("CUDA 运行包缺少服务器程序。")
+        files={}
+        for p in stage.iterdir():
+            with p.open("rb") as f:
+                files[p.name]=[p.stat().st_size,hashlib.file_digest(f,"sha256").hexdigest()]
+        (stage/".verified-files.json").write_text(json.dumps({"release":RELEASE,"files":files}),encoding="utf-8")
+        backup=None
+        if dst.exists():
+            backup=models/f"runtime-cuda-backup-{time.time_ns()}"
+            dst.replace(backup)
+        try:
+            stage.replace(dst)
+        except Exception:
+            if backup and not dst.exists():
+                backup.replace(dst)
+            raise
+
+
 TRAIN_REPO="Qwen/Qwen3-VL-4B-Instruct"
 TRAIN_REV="ebb281ec70b05090aa6165b016eac8ec08e71b17"
 TRAIN_FILES=(
@@ -394,6 +451,11 @@ def prepare(models,quality=True,training=False,offline=False,profile=None):
         (models/".quality-ready").write_text(RELEASE+"\n")
     if training:
         (models/".training-ready").write_text(TRAIN_REV+"\n")
+    if profile is not None and profile["hardware"]["device"] == "cuda" and platform.system() == "Windows" and platform.machine().lower() == "amd64":
+        try:
+            install_cuda_runtime(models,offline,health=queue.health)
+        except (OSError, ValueError, PreparationIncomplete, zipfile.BadZipFile) as exc:
+            print("CUDA 视觉运行时未准备完成，保留 CPU 备用："+str(exc),flush=True)
     if profile is not None:
         target = models/".deployment.json"
         tmp = target.with_suffix(".tmp")

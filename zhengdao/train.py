@@ -21,6 +21,8 @@ from .parameter_evidence import parameter_digest, require_change
 from .generation_objective import inpaint_loss
 from .generation_alignment import aligned_crop
 from .generation_condition import condition
+from .generation_eval import measure, compare
+from .generation_weights import verify_saved
 
 
 def read_pair(folder, side):
@@ -34,7 +36,7 @@ def read_pair(folder, side):
     return (prompt, *aligned_crop(source, target, mask, side))
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None, accumulation=1):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None, accumulation=1, holdout_samples=None):
     import torch
     from contextlib import nullcontext
     from diffusers import StableDiffusionXLInpaintPipeline
@@ -54,6 +56,7 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     if parent is not None:
         restore_adapter(unet, parent)
     initial = parameter_digest(unet)
+    before = measure(unet, scheduler, holdout_samples, device, dtype, seed) if holdout_samples is not None else None
     optimizer = optimizer_for(params)
     losses = checkpoint.restore(unet, optimizer) if checkpoint else []
     for step, group in enumerate(windows(epoch_indices(len(samples), steps, seed), accumulation)):
@@ -85,6 +88,9 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     weights = convert_state_dict_to_diffusers(peft_weights)
     output.mkdir(parents=True, exist_ok=False)
     StableDiffusionXLInpaintPipeline.save_lora_weights(output, unet_lora_layers=weights, safe_serialization=True)
+    evidence['serialized_weights'] = verify_saved(output/WEIGHT, weights)
+    if before is not None:
+        evidence['holdout_denoising'] = compare(before, measure(unet, scheduler, holdout_samples, device, dtype, seed))
     return losses, evidence
 
 
@@ -140,6 +146,10 @@ def train_attempt(args, plan):
             seed_step(args.seed, -i)
             samples.append(condition(pipe, read_pair(folder, args.side), preparation))
             print(f"precompute {i}/{count}", flush=True)
+        holdout_samples = LatentCache(Path(cache_dir)/"holdout") if holdout else None
+        for i, folder in enumerate(holdout, 1):
+            seed_step(args.seed, -len(folders)-i)
+            holdout_samples.append(condition(pipe, read_pair(folder, args.side), preparation))
         del pipe
         release()
         # Do not keep the 5 GiB UNet resident during text/VAE preprocessing.
@@ -151,7 +161,7 @@ def train_attempt(args, plan):
         stage = Path(stage_dir)/"candidate"
         torch.manual_seed(args.seed)
         losses, evidence = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed,
-                     plan=plan, checkpoint=checkpoint, parent=parent, accumulation=args.accumulation)
+                     plan=plan, checkpoint=checkpoint, parent=parent, accumulation=args.accumulation, holdout_samples=holdout_samples)
         if base_files != tree_snapshot(args.models/"sdxl") or data_files != pair_snapshot(folders):
             raise ValueError("训练期间基础模型或素材发生变化。")
         if history is not None and history != snapshot(folders, holdout):

@@ -1,4 +1,4 @@
-"""Experimental native local editor. No browser or HTTP image transport."""
+"""Native local editor. No browser or HTTP image transport."""
 import argparse
 import threading
 import queue
@@ -13,6 +13,7 @@ from . import __version__
 from .core import load_image_file, Frame
 from .quality import thumbnail
 from .service import Studio
+from .native_runtime import release_preview, poll_status
 
 
 class Desktop:
@@ -32,7 +33,7 @@ class Desktop:
         self.buttons=[]
         for label, fn in [("打开原图",self.open),("清除选区",self.clear),
                           ("高质量编辑",self.edit),("保存结果",self.save),
-                          ("认可并保存学习样本",self.accept)]:
+                          ("认可并保存学习样本",self.accept),("释放编辑结果",self.discard)]:
             b=ttk.Button(bar,text=label,command=fn); b.pack(side="left",padx=4); self.buttons.append(b)
         self.brush=tk.IntVar(value=18)
         ttk.Label(bar,text="画笔").pack(side="left")
@@ -103,11 +104,17 @@ class Desktop:
     def poll_learning(self):
         if not self.busy:
             def work():
-                return self.actions.dispatch('job',{}),self.actions.dispatch('evaluation_status',{})
+                return poll_status(self.actions)
             def done(data):
                 self.learning.apply_training(data[0]);self.learning.apply_evaluation(data[1])
             self.task(work,done)
         self.root.after(5000,self.poll_learning)
+
+    def discard(self):
+        if self.ticket and not messagebox.askyesno("释放结果","请确认已导出或不再需要当前高清结果。释放后不能再次导出。"):
+            return
+        release_preview(self)
+        self.status.set("已释放高清编辑结果；保留预览。")
 
     def add_reference(self):
         paths=filedialog.askopenfilenames(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp")])
@@ -124,7 +131,9 @@ class Desktop:
             self.status.set("未完成："+error)
             messagebox.showerror("任务未完成",error)
         else:
-            done(value)
+            try: done(value)
+            except Exception as exc:
+                self.status.set("界面更新失败："+str(exc))
 
     def open(self):
         path=filedialog.askopenfilename(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp *.cr3 *.cr2 *.nef *.arw *.dng *.raf *.orf *.rw2")])
@@ -134,7 +143,7 @@ class Desktop:
             frame=load_image_file(path)
             return Image.fromarray(thumbnail(frame.rgb,900)).copy(),frame.rgb.shape[:2]
         def done(value):
-            self.studio.personal.forget()
+            release_preview(self)
             self.path=path; self.result=self.ticket=None
             self.preview,self.shape=value
             self.mask=Image.new("L",self.preview.size)
@@ -256,10 +265,17 @@ def main():
     from .native_actions import NativeActions
     from .job_guard import lease
     from .local_engines import ManagedVision
-    worker=studio.editor.worker if studio.editor and isinstance(studio.editor.worker,ManagedVision) else None
+    from .deployment import vision_paths
+    import sys
+    binary=args.models/"runtime"/("llama-server.exe" if sys.platform=="win32" else "llama-server")
+    paths=vision_paths(args.models)
+    worker=ManagedVision(binary,*paths) if binary.is_file() and all(p.is_file() for p in paths) else None
     jobs=Jobs(selected['data_dir'],args.models)
     def release():
-        studio.personal.forget()
+        if studio.personal.pending is not None:
+            raise ValueError("请先导出并释放当前高清编辑结果，再启动训练或评估。")
+        import gc
+        gc.collect()
     actions=NativeActions(LearningCenter(selected['data_dir'],worker),jobs,Evaluations(jobs),
                           Versions(selected['data_dir'],args.models,jobs),lease=lease,release=release)
     Desktop(root,studio,actions)

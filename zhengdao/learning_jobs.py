@@ -65,7 +65,7 @@ class Jobs:
     def names(self):
         return sorted(p.name for p in self.root.iterdir() if p.is_dir() and (p/'request.json').is_file()) if self.root.exists() else []
 
-    def status(self,name=None):
+    def status(self,name=None,*,verify=True):
         if name is None and self.job is None and (self.root/'active.json').is_file():
             name = json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']
         name = name or self.job
@@ -76,7 +76,9 @@ class Jobs:
         folder = self.root/name
         code = self.process.poll() if name==self.job and self.process else None
         state = 'running' if self.busy() and (name==self.job or ((self.root/'active.json').is_file() and json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']==name)) else 'unknown'
-        if (folder/'result.json').is_file():
+        if (folder/'result.json').is_file() and not verify:
+            state = 'published_unchecked'
+        elif (folder/'result.json').is_file():
             from .inference_binding import learning_record
             try:
                 record = learning_record(folder/'output')

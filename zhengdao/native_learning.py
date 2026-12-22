@@ -4,6 +4,7 @@ import json
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from PIL import Image, ImageTk
+from .native_runtime import scroll_page
 
 FIELDS = dict(primary='主要题材', tags='其他标签', visible_content='可见内容',
               spatial_relations='空间关系', materials='材质纹理', lighting='光影',
@@ -18,11 +19,14 @@ class LearningPanel:
         self.vars = {}
         self.eval_id = None
         self.last_eval_report = None
+        self.last_eval_log = None
         tabs = ttk.Notebook(parent)
         tabs.pack(fill='both', expand=True)
         self.material, self.training, self.evaluation = [ttk.Frame(tabs) for _ in range(3)]
         for frame, title in zip((self.material,self.training,self.evaluation),('素材与审核','持续训练','评估与版本')):
             tabs.add(frame,text=title)
+        self.training=scroll_page(self.training)
+        self.evaluation=scroll_page(self.evaluation)
         self.build_material()
         self.build_training()
         self.build_evaluation()
@@ -175,7 +179,8 @@ class LearningPanel:
 
     def apply_training(self,data):
         self.history.configure(values=['']+data['jobs'])
-        self.set_text(self.train_log,data.get('status','')+'\n'+data.get('log',''))
+        state={'idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
+        self.set_text(self.train_log,state+'\n'+data.get('log',''))
 
     def poll_training(self):
         self.call('job',done=self.apply_training)
@@ -207,7 +212,9 @@ class LearningPanel:
         report=data.get('result',{}).get('report')
         if report and report!=self.last_eval_report:
             self.vars['report'].set(report);self.last_eval_report=report
-        self.set_text(self.eval_log,data.get('status','')+'\n'+data.get('log','')+'\n'+data.get('error',''))
+        log=data.get('status','')+'\n'+data.get('log','')+'\n'+data.get('error','')
+        if log!=self.last_eval_log:
+            self.set_text(self.eval_log,log);self.last_eval_log=log
 
     def poll_evaluation(self):
         self.call('evaluation_status',done=self.apply_evaluation)

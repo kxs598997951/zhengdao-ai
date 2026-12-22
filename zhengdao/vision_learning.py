@@ -10,8 +10,8 @@ from PIL import Image, ImageOps
 from .adaptive_training import vision_footprint, run_adaptive
 from .checkpoint import Checkpoint, checkpoint_path, seed_step
 from .replay import snapshot, require_corrected_history
-from .training_schedule import epoch_indices
-from .accumulation import windows, updates
+from .accumulation import updates
+from .vision_fit import fit
 from .semantic_tasks import TASKS, task_spec, validate_task_answer, validate_image_count
 
 
@@ -102,43 +102,6 @@ def assistant_batch(processor, row, max_tokens):
     return batch
 
 
-def fit(model, batches, steps, device, seed=42, plan=None, checkpoint=None, accumulation=1):
-    import torch
-    from contextlib import nullcontext
-    params = [p for p in model.parameters() if p.requires_grad]
-    if not params:
-        raise ValueError("没有可训练参数。")
-    optimizer = torch.optim.AdamW(params, lr=5e-5)
-    model.train()
-    losses = checkpoint.restore(model, optimizer) if checkpoint else []
-    changed = bool(losses)
-    for i, group in enumerate(windows(epoch_indices(len(batches), steps, seed), accumulation)):
-        if i < len(losses):
-            continue
-        optimizer.zero_grad(set_to_none=True)
-        total = 0.0
-        for j, index in enumerate(group):
-            seed_step(seed, i*accumulation+j)
-            batch = {k: v.to(device) for k, v in batches[index]().items()}
-            with plan.saved_tensors() if plan else nullcontext():
-                loss = model(**batch).loss
-                if not torch.isfinite(loss):
-                    raise ValueError("非有限训练损失，禁止保存权重。")
-                (loss/len(group)).backward()
-            total += loss.item()/len(group)
-            del batch, loss
-        norm = torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
-        if norm.item() > 0:
-            changed = True
-        optimizer.step()
-        losses.append(total)
-        if checkpoint and changed:
-            checkpoint.maybe_save(model, optimizer, losses, plan.status() if plan else None)
-    if not changed:
-        raise ValueError("未观察到有效梯度，禁止保存权重。")
-    return losses
-
-
 def runtime(base, adapter=None, training=False, rank=8, *, plan):
     import torch
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
@@ -208,7 +171,7 @@ def train_attempt(args, rows, plan):
             raise ValueError("续训必须至少覆盖全部历史和新增训练样本一轮。")
         parent_files = adapter_snapshot(args.parent)
     identity = dict(kind="qwen3-vl", base=base_files, data=data_files, parent=parent_files,
-                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=2, accumulation=args.accumulation,
+                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=3, accumulation=args.accumulation,
                     quantization=getattr(plan,"quantization",None))
     checkpoint = Checkpoint(checkpoint_path(args.output), identity, updates(args.steps,args.accumulation))
     model, processor, device = runtime(args.base, args.parent, True, plan=plan)

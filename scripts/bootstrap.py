@@ -302,8 +302,8 @@ def main(argv=None):
         profile = choose(json.loads(raw.strip().splitlines()[-1]))
         print("下载前资源评估（尚未实测推理）：",json.dumps(profile,ensure_ascii=False),flush=True)
         if args.training_assets:
-            raise ValueError("训练资产暂不自动准备：需独立完成训练兼容性评估。")
-        assets_module().prepare(models,quality=profile["sdxl"],training=False,offline=args.offline,profile=profile)
+            print("已明确请求原始 4B 训练资产；下载校验不代表训练可运行。",flush=True)
+        assets_module().prepare(models,quality=profile["sdxl"],training=args.training_assets,offline=args.offline,profile=profile)
     if args.prepare_only:
         return
     env=os.environ.copy()

@@ -143,10 +143,23 @@ def runtime(base, adapter=None, training=False, rank=8, *, plan):
         raise ValueError("需要本地原始 Qwen3-VL Safetensors 权重，不能用 GGUF 训练。")
     device = torch.device(plan.device)
     processor = AutoProcessor.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
-    model = Qwen3VLForConditionalGeneration.from_pretrained(str(base), local_files_only=True,
-                  use_safetensors=True, trust_remote_code=False, torch_dtype=plan.dtype(),
-                  low_cpu_mem_usage=True).to(device)
+    options = dict(local_files_only=True, use_safetensors=True, trust_remote_code=False,
+                   torch_dtype=plan.dtype(), low_cpu_mem_usage=True)
+    quantized = getattr(plan, "quantization", None) == "nf4"
+    if quantized:
+        from transformers import BitsAndBytesConfig
+        from peft import prepare_model_for_kbit_training
+        options.update(quantization_config=BitsAndBytesConfig(
+            load_in_4bit=True, bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=plan.dtype()),
+            device_map={"": 0})
+    model = Qwen3VLForConditionalGeneration.from_pretrained(str(base), **options)
+    if not quantized:
+        model = model.to(device)
     model.requires_grad_(False)
+    if quantized and training:
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True,
+                   gradient_checkpointing_kwargs={"use_reentrant": False})
     if adapter:
         model = PeftModel.from_pretrained(model, str(adapter), is_trainable=training, local_files_only=True)
     elif training:
@@ -162,6 +175,9 @@ def runtime(base, adapter=None, training=False, rank=8, *, plan):
 
 
 def train(args, rows):
+    if getattr(args, "nf4", False):
+        from .vision_nf4 import select
+        return train_attempt(args, rows, select(args.base))
     return run_adaptive(vision_footprint(args.base), lambda plan: train_attempt(args, rows, plan))
 
 
@@ -180,7 +196,8 @@ def train_attempt(args, rows, plan):
             raise ValueError("续训必须至少覆盖全部历史和新增训练样本一轮。")
         parent_files = adapter_snapshot(args.parent)
     identity = dict(kind="qwen3-vl", base=base_files, data=data_files, parent=parent_files,
-                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=1)
+                    steps=args.steps, seed=args.seed, max_tokens=args.max_tokens, recipe=1,
+                    quantization=getattr(plan,"quantization",None))
     checkpoint = Checkpoint(checkpoint_path(args.output), identity, args.steps)
     model, processor, device = runtime(args.base, args.parent, True, plan=plan)
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
@@ -225,6 +242,7 @@ def main():
     budget = p.add_mutually_exclusive_group()
     budget.add_argument("--steps", type=int)
     budget.add_argument("--epochs", type=int, help="完整数据轮次，默认 1")
+    p.add_argument("--nf4",action="store_true",help="实验性 CUDA NF4 QLoRA；先验证内核与资源")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=4096)
     a = p.parse_args()

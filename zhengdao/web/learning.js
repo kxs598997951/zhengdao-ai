@@ -64,6 +64,7 @@
   bind('jobResume',async()=>{await api('resume',{name:el('jobParent').value});await pollJob()});
   const versionRequest=()=>({name:el('jobParent').value,kind:el('versionKind').value,report:el('versionReport').value,version:el('versionName').value,reviewer:el('versionReviewer').value,notes:el('versionNotes').value});
   function showVersion(data){el('versionDetails').textContent=JSON.stringify(data,null,2)}
+  bind('evalStart',async()=>{status('正在运行真实评估，等待实际结果；请勿关闭工作台。');const result=await api('evaluate',{...versionRequest(),external_root:el('evalRoot').value,cases:el('evalCases').value,reviewer_binary:el('evalBinary').value,reviewer_model:el('evalModel').value,reviewer_projection:el('evalProjection').value,reviewer_source:el('evalSource').value,evaluated_source:el('evalTargetSource').value});el('versionReport').value=result.report;showVersion(result);status(result.screen_passed?'评估筛选通过，仍需人工批准':'评估未通过，不得激活')});
   bind('versionRead',async()=>showVersion(await api('report',versionRequest())));
   bind('versionRefresh',async()=>showVersion(await api('versions')));
   for(const [id,action] of [['versionApprove','approve'],['versionActivate','activate'],['versionRollback','rollback']]){

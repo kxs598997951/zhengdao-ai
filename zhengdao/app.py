@@ -166,6 +166,11 @@ class Handler(BaseHTTPRequestHandler):
                 for engine in (self.server.diffusion,self.server.lama):
                     if engine: engine.release()
                 return self.data(self.server.jobs.resume(req["name"]))
+            if req["action"]=="evaluate":
+                from .learning_evaluation import evaluate_job
+                for engine in (self.server.diffusion,self.server.lama):
+                    if engine: engine.release()
+                return self.data(evaluate_job(self.server.jobs,req))
             if req["action"] in ("versions","report","approve","activate","rollback"):
                 return self.data(self.server.versions.dispatch(req["action"],req))
             if req["action"]=="hardware":

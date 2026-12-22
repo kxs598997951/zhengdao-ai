@@ -379,3 +379,7 @@
 ## V0.1.8-dev.96
 - zd96_reg 恢复当前bootstrap.py、download_progress.py、test_console_progress.py、test_training.py，四个文件与dev95 Git blob一致。控制台4项通过。首次未使用Xvfb的回归出现Tk显示连接错误，改用xvfb-run -a后实际189项运行记录（188通过、1跳过、0失败，13.442秒）。跳过为test_training，缺少diffusers/peft；尝试pip索引及Git拉取均因DNS不可用失败。未将跳过计为通过。92/99测试文件已纳入本地回归，其中91个无跳过；剩7个未恢复：bootstrap、download_queue、download_sources、environment_reuse、model_switch、pipeline、quality。现有本地prepare-full.py不是当前版本，不使用旧源码代替。
 - 另执行当前bootstrap.main两次独立路由断言（默认与显式训练资产），真实choose、临时目录、startup_lock；资源探测、依赖安装、资产准备、子进程为模拟。确认离线参数、profile、原生desktop模块启动命令与参数透传。非真实启动全链路。发现历史bootstrap测试未适配新增profile参数，历史training测试仍按旧fit返回值使用；待依赖及源码恢复后修订并实测。生产逻辑未修改，阶段10未关闭。
+
+## V0.1.8-dev.97
+- zd97_reg 恢复当前原版quality.py、personal.py、hardware.py、xl.py及test_quality.py，5个文件逐一核对Git blob一致。真实图像处理、SQLite及样本保存、模拟视觉和生成模型。独立7项通过（0.435秒）。
+- 全恢复范围使用Xvfb执行196项（195通过、1跳过、0失败，14.641秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。93/99个常规测试文件，92个完整通过，test_training依赖缺失跳过；剩6个未恢复：bootstrap、download_queue、download_sources、environment_reuse、model_switch、pipeline。正式启动链及真实模型未验证。仅版本和验证记录更新，生产逻辑未修改，阶段10未关闭。

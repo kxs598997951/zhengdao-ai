@@ -46,6 +46,20 @@ class Integration(unittest.TestCase):
             (self.v/'a.safetensors').write_bytes(b'changed')
         with self.assertRaises(ValueError): self.invoke(runner=mutate)
         self.assertEqual(self.calls,['zhengdao.vision_learning'])
+    def test_mutation_during_final_stage(self):
+        def mutate(cmd,check):
+            self.runner(cmd,check)
+            if cmd[2]=='zhengdao.train':
+                (self.v/'a.safetensors').write_bytes(b'changed')
+        with self.assertRaises(ValueError): self.invoke(runner=mutate)
+        self.assertEqual(len(self.calls),2)
+    def test_final_stage_corrupts_first_candidate(self):
+        def mutate(cmd,check):
+            self.runner(cmd,check)
+            if cmd[2]=='zhengdao.train':
+                (self.o/'vision'/'adapter_model.safetensors').write_bytes(b'changed')
+        with self.assertRaises(ValueError): self.invoke(runner=mutate)
+        self.assertEqual(len(self.calls),2)
     def test_resolution(self):
         v,g=commands(self.c,self.m,self.v,self.o)
         self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--accumulation')+1],'4')

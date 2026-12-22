@@ -40,3 +40,20 @@ class JobTest(unittest.TestCase):
                 self.assertEqual(jobs.status()['status'],'candidate_unverified')
                 jobs.start(root/'db',dict(req,name='round-2',previous='round-1'))
                 self.assertIn('generation_parent',(jobs.root/'round-2'/'request.json').read_text())
+
+    def test_resume_revalidates_corpus_before_dispatch(self):
+        from zhengdao.learning_jobs import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); folder=root/'jobs'/'round'; folder.mkdir(parents=True)
+            corpus=folder/'corpus'; corpus.mkdir(); models=root/'models'; models.mkdir()
+            config=dict(corpus=str(corpus),models=str(models),vision_base=str(root/'base'),output=str(folder/'output'),audit_config={'old':'unavailable'})
+            (folder/'request.json').write_text(json.dumps(config))
+            with patch('zhengdao.vision_learning.load_dataset',side_effect=ValueError('invalid corpus')) as validate, patch('zhengdao.learning_run.run') as run, patch('zhengdao.learning_audit_config.build') as build:
+                with self.assertRaisesRegex(ValueError,'invalid corpus'): main(folder)
+                validate.assert_called_once_with(corpus/'vision'/'dataset.jsonl')
+                run.assert_not_called(); build.assert_not_called()
+                self.assertFalse((folder/'result.json').exists())
+            with patch('zhengdao.vision_learning.load_dataset'), patch('zhengdao.learning_run.run',return_value={'status':'candidate_unverified'}) as run, patch('zhengdao.learning_audit_config.build') as build:
+                main(folder)
+                run.assert_called_once(); build.assert_not_called()
+                self.assertTrue((folder/'result.json').exists())

@@ -56,21 +56,29 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
             os.replace(tmp,journal)
         finally:
             tmp.unlink(missing_ok=True)
-    for name,cmd in [('vision',v),('generation',g)]:
+    def verify_inputs():
         commands(corpus,models,vision_base,output,resume=True,**options)
         if (fingerprint(Path(corpus)/'manifest.json')!=identity['corpus']
                 or tree_snapshot(vision_base)!=identity['vision']
                 or tree_snapshot(Path(models)/'sdxl')!=identity['generation']
                 or any(tree_snapshot(options[k])!=h for k,h in identity['parents'].items())):
             raise ValueError('训练期间任务输入已变化')
+    def verify_candidate(name):
         folder=output/name
-        if not folder.exists():
-            runner(cmd,check=True)
         meta=json.loads((folder/'training.json').read_text(encoding='utf-8'))
         weight=folder/('adapter_model.safetensors' if name=='vision' else 'pytorch_lora_weights.safetensors')
         expected=meta.get('weights_sha256' if name=='vision' else 'adapter_sha256')
         if meta.get('status')!='candidate_unverified' or meta.get('parameter_evidence',{}).get('changed') is not True or not expected or fingerprint(weight)!=expected:
             raise ValueError('训练器未发布有效候选记录：'+name)
+    for name,cmd in [('vision',v),('generation',g)]:
+        verify_inputs()
+        if not (output/name).exists():
+            runner(cmd,check=True)
+        verify_inputs()
+        verify_candidate(name)
+    # A later trainer must not invalidate an earlier candidate.
+    for name in ('vision','generation'):
+        verify_candidate(name)
     return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}
 
 

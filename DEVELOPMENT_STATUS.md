@@ -398,3 +398,7 @@
 ## V0.1.8-dev.101
 - zd101_reg 恢复原版service.py，Git blob 16442acb1b4b8276917a3bd0a75feeb830161d2a。新增独立原生入口测试（PYTHONPATH=. xvfb-run -a python tests/check_native_startup.py），实际1项通过（0.498秒）：真实desktop.main、Tk、Studio、模型选择、学习中心和任务管理，无模型资产，local_engines为测试替身；不验证模型加载或Windows/Mac启动脚本。
 - 单独执行test_training.py，1项因diffusers/peft缺失跳过；pip dry-run无法找到锁定版本。旧测试仍使用fit旧返回值，尚未修订或实测。旧浏览器桥接不列入现行原生客户端验收范围，未删除历史代码。未重新执行全量回归，不改变生产逻辑；阶段10完整验收仍未完成。
+
+## V0.1.8-dev.102 — 阶段11启动
+- 审查原生学习操作、任务管理、训练调度及候选记录。修复恢复已有语料时跳过load_dataset的问题；恢复时不再构建已完成审核的模型。每个训练子进程返回后重新核验输入，发布前再次核验两个候选权重。增加三项回归，保持未验证候选状态，不自动激活，无类别特化。
+- zd102_reg 实际test_learning*.py共25项通过（1.524秒），含CPU小模型、真实文件及模拟训练子进程。未执行全仓库回归、真实SDXL/视觉模型及GPU验收。额外全量权重摘要检查有I/O开销。阶段11未完成，未创建交付分支。

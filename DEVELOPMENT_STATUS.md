@@ -131,3 +131,7 @@
 ## V0.1.8-dev.35
 - CandidateVision 提供与 Editor worker.chat 兼容的候选评估接口，转换本地 JPEG 与文本为原生多模态输入，调用已有 PEFT runtime 加载基础模型与训练适配器，生成回复，前后校验权重指纹。选择原生推理避免未经验证的 GGUF 转换。仅候选评估接口，不修改默认推理或激活逻辑。无类别特化。
 - 本轮实际执行 /mnt/data/zd35 python -m unittest discover -s tests -v，2项通过（0.010s），源码 blob d2c04deb754ee158149591e809b5f5a71bcf8bd5，测试 a8fa58d6f8073a42e962f7d014cc30fc1df981c9。仅真实 JPEG 解码与拒绝远程图像测试；未执行 CandidateVision.chat、Qwen/PEFT 实际权重加载或完整编辑。原生推理未提供 llama.cpp JSON grammar 约束，现有 structured 校验仍会拒绝无效回复；每次 chat 重新加载与哈希成本高，低显存 NF4 推理、候选评估入口、生产权重注册/激活、生成模型增量训练仍待完善。main 不变。
+
+## V0.1.8-dev.36
+- SDXL train 增加 --parent，完整轮次重放历史训练样本、冻结留出集，父适配器指纹及基础模型一致性检查；将 Diffusers UNet LoRA 转回 PEFT 后核对键、形状和加载值；实际可训练参数变化证据及输出权重指纹写入元数据。旧候选不覆盖、不自动激活。无类别特化。
+- 实际容器 /mnt/data/zd36 执行 python -m unittest discover -s tests -v，1项通过（0.006s），源码 blob e4679b4b06a677851af0b4a0810274c8ff2c2ebc，测试 f61cbc683778094969c58e2c618f55a9c01c1ae3。测试使用真实文件指纹、等价 checkpoint/replay 函数副本及合成文件；未执行 Diffusers/PEFT 加载、完整训练或真实模型。历史旧版本缺少 replay_snapshot 不可直接继承；必须建立新谱系。当前仅文件字节去重，未补齐近重复和来源分组复核；父权重不要求已批准，仅候选训练。main 不变。

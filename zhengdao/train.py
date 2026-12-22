@@ -14,7 +14,9 @@ from .train_memory import verify_lora_update, optimizer_for
 from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
 from .training_schedule import epoch_indices, training_budget, LatentCache
-from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapshot, seed_step
+from .checkpoint import Checkpoint, checkpoint_path, tree_snapshot, pair_snapshot, seed_step, fingerprint
+from .generation_replay import snapshot, parent_snapshot, restore_adapter, WEIGHT
+from .parameter_evidence import parameter_digest, require_change
 
 
 def read_pair(folder, side):
@@ -61,7 +63,7 @@ def condition(pipe, pair, device):
     return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
-def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None):
+def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None):
     import torch
     from contextlib import nullcontext
     from diffusers import StableDiffusionXLInpaintPipeline
@@ -78,6 +80,9 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
     params = [p for p in unet.parameters() if p.requires_grad]
     for param in params:
         param.data = param.data.float()
+    if parent is not None:
+        restore_adapter(unet, parent)
+    initial = parameter_digest(unet)
     optimizer = optimizer_for(params)
     losses = checkpoint.restore(unet, optimizer) if checkpoint else []
     for step, index in enumerate(epoch_indices(len(samples), steps, seed)):
@@ -106,12 +111,13 @@ def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42,
         if checkpoint:
             checkpoint.maybe_save(unet, optimizer, losses, plan.status() if plan else None)
         print(f"{step+1}/{steps} loss={losses[-1]:.6f}", flush=True)
+    evidence = require_change(initial, parameter_digest(unet))
     peft_weights = get_peft_model_state_dict(unet)
     verify_lora_update(peft_weights)
     weights = convert_state_dict_to_diffusers(peft_weights)
     output.mkdir(parents=True, exist_ok=False)
     StableDiffusionXLInpaintPipeline.save_lora_weights(output, unet_lora_layers=weights, safe_serialization=True)
-    return losses
+    return losses, evidence
 
 
 def train(args):
@@ -131,6 +137,9 @@ def train_attempt(args, plan):
     else:
         folders = sorted(f for f in (args.personal_dir/"accepted").glob("*/")
                          if not f.name.startswith(".") and (f/"edit.json").is_file())
+    parent = getattr(args, 'parent', None)
+    if parent and (args.corpus is None or args.epochs is None):
+        raise ValueError('续训必须使用独立语料库及完整轮次。')
     count, steps = training_budget(len(folders), args.steps, args.epochs)
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -138,8 +147,11 @@ def train_attempt(args, plan):
     folders = folders[:count]
     base_files = tree_snapshot(args.models/"sdxl")
     data_files = pair_snapshot(folders)
-    identity = dict(kind="sdxl", base=base_files, data=data_files, steps=steps, seed=args.seed,
-                    side=args.side, rank=4, recipe=1)
+    holdout = sorted(f for f in (args.corpus/'holdout').glob('*/') if (f/'edit.json').is_file()) if args.corpus else []
+    history = snapshot(folders, holdout) if args.corpus else None
+    parent_files = parent_snapshot(parent, base_files, history) if parent else None
+    identity = dict(parent=parent_files, replay=history, kind="sdxl", base=base_files, data=data_files, steps=steps, seed=args.seed,
+                    side=args.side, rank=4, recipe=2)
     checkpoint = Checkpoint(checkpoint_path(args.output), identity, steps)
     if args.cache_dir is not None:
         args.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -170,11 +182,16 @@ def train_attempt(args, plan):
         device = torch.device(plan.device)
         stage = Path(stage_dir)/"candidate"
         torch.manual_seed(args.seed)
-        losses = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed,
-                     plan=plan, checkpoint=checkpoint)
+        losses, evidence = fit(unet, scheduler, samples, steps, device, plan.dtype(), stage, seed=args.seed,
+                     plan=plan, checkpoint=checkpoint, parent=parent)
         if base_files != tree_snapshot(args.models/"sdxl") or data_files != pair_snapshot(folders):
             raise ValueError("训练期间基础模型或素材发生变化。")
-        summary = dict(status="candidate_unverified", steps=steps, epochs=args.epochs,
+        if history is not None and history != snapshot(folders, holdout):
+            raise ValueError('训练或留出样本已变化。')
+        if parent and parent_files != parent_snapshot(parent, base_files, history):
+            raise ValueError('父权重已变化。')
+        summary = dict(parent_snapshot=parent_files, replay_snapshot=history,
+                       adapter_sha256=fingerprint(stage/WEIGHT), parameter_evidence=evidence, status="candidate_unverified", steps=steps, epochs=args.epochs,
                        side=args.side, samples=len(samples), seed=args.seed, losses=losses,
                        training_policy=plan.status(), checkpoint_identity=checkpoint.identity,
                        base_snapshot=base_files, training_pairs=data_files,
@@ -191,6 +208,7 @@ def main():
     parser.add_argument("--models", type=Path, default=Path(__file__).resolve().parent.parent/"models")
     parser.add_argument("--personal-dir", type=Path, default=Path.home()/".zhengdao-ai")
     parser.add_argument("--corpus", type=Path, help="Prepared corpus root; holdout is never loaded")
+    parser.add_argument("--parent", type=Path, help="继承同一基础模型的历史生成适配器")
     parser.add_argument("--output", required=True, type=Path)
     budget = parser.add_mutually_exclusive_group()
     budget.add_argument("--steps", type=int, help="随机抽样训练，默认 60 步")

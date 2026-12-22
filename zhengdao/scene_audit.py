@@ -40,18 +40,11 @@ def screen(root, row, reviewer, reviewer_id):
                 status=status, reviewed=False, approved_for_training=False)
 
 
-def screen_local(root, row, worker):
-    """Use local vision inference for preliminary screening, not approval."""
+def local_reviewer(worker):
     import io
     import numpy as np
     from PIL import Image
     from .quality import structured
-    from .model_identity import vision_identity, require_distinct
-    teacher = row.get('teacher_identity')
-    if not isinstance(teacher, dict) or teacher.get('id') != row.get('teacher_id'):
-        raise ValueError('候选缺少教师权重指纹，需重新构建。')
-    identity = vision_identity(worker)
-    require_distinct(teacher, identity)
     fields = {}
     for key in DIMENSIONS:
         fields[key + '_verdict'] = ['supported', 'uncertain', 'contradicted']
@@ -66,6 +59,21 @@ def screen_local(root, row, worker):
                             [('原图', pixels)], fields)
         return {key: dict(verdict=result[key+'_verdict'], reason=result[key+'_reason'])
                 for key in DIMENSIONS}
-    report = screen(root, row, reviewer, identity['id'])
+    return reviewer
+
+
+def screen_local(root, row, worker):
+    """Use local vision inference for preliminary screening, not approval."""
+    from .model_identity import vision_identity, require_distinct
+    from .model_guard import ModelGuard
+    guard = ModelGuard(worker)
+    teacher = row.get('teacher_identity')
+    if not isinstance(teacher, dict) or teacher.get('id') != row.get('teacher_id'):
+        raise ValueError('候选缺少教师权重指纹，需重新构建。')
+    identity = vision_identity(worker)
+    guard.check()
+    require_distinct(teacher, identity)
+    report = screen(root, row, local_reviewer(worker), identity['id'])
+    guard.check()
     report['reviewer_identity'] = identity
     return report

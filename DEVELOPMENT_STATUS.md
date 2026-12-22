@@ -96,3 +96,7 @@
 - scene_snapshot 持久化素材根目录、划分种子、照片及冻结留出分组；scene_candidates.prepare 支持 previous 快照并复用 batch_corpus.split_photos 的冻结留出与近重复隔离逻辑。清单与候选一起写入新快照，不覆盖旧目录。未增加类别特化规则。
 - 实际容器 /mnt/data/zd27 执行 python -m unittest discover -s tests -v，3项通过（0.006s）。git hash-object: scene_snapshot.py 63f6a0c604ce4a1b50fa11f191d4e95aa217bb84，test_scene_snapshot.py 03cce9524cff867064a38735e09cb24685bf4367。仅清单单元测试，未执行 prepare 集成及真实模型。dev.26 的历史测试执行证据本轮未核实，不计入本轮结果。
 - 增量划分不等于增量推理：当前仍重新生成训练侧候选；断点续跑、批量审核及真实训练未完成。旧快照无清单不能直接继承；冻结分组被去重至空时清单会拒绝后续导入，需集成测试完善。main 不变。
+
+## V0.1.8-dev.28
+- 新增模型文件元数据守卫，在教师指纹计算前后、每张训练图处理前及快照发布前检查路径、设备、inode、大小、mtime、ctime；变化时拒绝发布。不是不可变权重锁，无法证明运行时实际加载权重，仍需实机验证。修复开发版版本格式测试。无类别特化或权重激活。
+- 实际容器 /mnt/data/zd28 执行 python -m unittest discover -s tests -v，2项通过（0.005s），仅守卫独立测试。源码 blob 212298176a3ff3cdb8442fb1712c0787954e5a29，测试 e1f193b7f97c98a699e50722a04ef35ce81ed9f2。集成及版本测试未执行；断点续跑、批量审核和真实训练仍待完成。main 不变。

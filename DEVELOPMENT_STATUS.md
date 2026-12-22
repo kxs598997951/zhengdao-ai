@@ -26,3 +26,8 @@
 - 任务2：实验性流式 UNet 磁盘加载，使用 meta 初始化、逐张量读取本地 Safetensors、生成 Accelerate 磁盘索引，避免先加载完整 UNet；严格核对键及形状，不修改源权重。LoRA 暂跳过该路径，保留其他重试策略。
 - 实际在本地隔离目录执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU torch/Safetensors，小权重文件，模拟 Accelerate writer）。helper blob fcd027ec3f6528cf251961bc7cdd403301d4fd7c，test blob 46dd2fad1879a3fb12e54799a8de89565b12a73f。
 - 当前容器无 accelerate/diffusers/bitsandbytes/peft，未执行真实 UNet meta 初始化、磁盘 hook 或完整 pipeline；峰值内存、质量、量化及真实训练未验证。现有安全门槛未降低。main 不变。
+
+## V0.1.8-dev.14
+- 任务2：新增实验性逐输出通道 INT8 线性层，FP32 scale，前向时逐层反量化，保留原始权重；尚未接入 SDXL pipeline，不默认启用，不宣称完成量化推理。
+- 本轮实际执行 CPU PyTorch 隔离测试：python -m unittest discover -s tests -v，3 项通过。随机 128x256 FP16 权重及 bias，INT8 存储 33536 vs 65792 bytes，前向相对 L2 误差 0.006822。不是整模型或峰值内存测量。测试源码 Git blob 79e4e6ef1862462b11415608f9c865dccd541c06，模块 blob 8096f686d031565afbbfbeb2ffcce203f0eeab14。
+- 当前容器确认 torch/safetensors 可用，diffusers/accelerate/bitsandbytes/peft 不可用。需后续集成、逐层误差及真实图像独立验证；反量化临时分配可能提高峰值。此前研发记录中的测试声明未在本轮复核。main 不变。

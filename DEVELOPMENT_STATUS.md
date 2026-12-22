@@ -183,3 +183,8 @@
 - learning_run 原子发布任务清单，并在每个训练阶段启动前复核语料、基础权重及父权重指纹，阻止阶段之间输入变化。新增可复跑阶段05测试，替换过时的 test_learning_run 测试。
 - 实际容器 /mnt/data/zd47 执行 python -m unittest discover -s tests -v，15项通过，0.868秒。真实 CPU PyTorch 小型网络及 Safetensors 检查点、模拟子进程和硬件资源；隔离目录 corpus/batch_corpus 为片段，非完整仓库。源码 blob fba6178fb56c5daf0b65532fe9d138b262109037；测试 blob ed725b09ba90b49f25887301e0f594b85790f7db、0d11f183e9bc208f806717db187cb7c4bf8c9811。CUDA、diffusers、peft、transformers、accelerate、bitsandbytes 不可用，真实模型及整库测试未执行。
 - 仍待：NF4与非量化检查点策略兼容、任务并发锁、未审核照片的重建训练准入、历史纠正标签谱系、独立语义验证、视觉注册及统一界面；不标记阶段05验收。无类别特化、无自动激活。
+
+## V0.1.8-dev.47
+- 阶段04：复用现有 intake/label_review/write_samples，未审核有效照片可进入遮罩重建数据，不生成未审核视觉监督；首次留出按已审核近重复分组选择，历史留出不变。训练侧新增审核字段追加，保留旧行；冲突纠正明确拒绝续训，需新视觉谱系，尚未实现自动替代旧监督。无类别特化或自动激活。
+- 实际容器 /mnt/data/zd48 执行 python -m unittest discover -s tests -v，10项通过（1.463秒），新增3项及复跑7项。真实 PNG、SQLite、模拟预测，batch_corpus/corpus 为等价片段；Pillow 弃用及 SQLite ResourceWarning 仍存在。源码 blob 1b3ad2ee939b1238e0441857e62dc4443df6ea57，测试 blob 2ef4264b7328cac357fc70be655725ab5c1c5096。
+- 首次双模型训练仍需两个已审核分组；独立自动语义审核准入、历史纠正谱系、完整加载器及真实训练未完成。main不变。

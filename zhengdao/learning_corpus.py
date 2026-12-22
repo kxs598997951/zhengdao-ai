@@ -40,20 +40,32 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
         else: (stage/'vision'/'images').mkdir(parents=True)
         records = dict(old['photos']) if old else {}
         candidates, skipped = {}, []
+        additions = {}
         rows=db.execute('''SELECT p.digest,p.source,r.model_id,r.revision,r.answer,r.fields
-            FROM photos p JOIN label_reviews r ON p.digest=r.digest
-            WHERE r.rowid=(SELECT max(s.rowid) FROM label_reviews s WHERE s.digest=p.digest)
+            FROM photos p LEFT JOIN label_reviews r ON p.digest=r.digest
+            AND r.rowid=(SELECT max(s.rowid) FROM label_reviews s WHERE s.digest=p.digest)
             ORDER BY p.digest''')
         for row in rows:
-            d=row['digest']; answer=validate_labels(json.loads(row['answer'])); fields=json.loads(row['fields'])
-            if not fields or not set(fields)<=FIELDS.keys(): raise ValueError('无有效审核字段')
+            d=row['digest']; labels={}
+            if row['answer'] is not None:
+                answer=validate_labels(json.loads(row['answer'])); fields=json.loads(row['fields'])
+                if not fields or not set(fields)<=FIELDS.keys(): raise ValueError('无有效审核字段')
+                labels={k:answer[k] for k in fields}
             if d in records:
-                if any(records[d]['labels'].get(k)!=answer[k] for k in fields): skipped.append(dict(digest=d,reason='historical_feedback_changed_requires_new_lineage'))
+                prior=records[d]['labels']
+                if any(k in prior and prior[k]!=v for k,v in labels.items()):
+                    raise ValueError('历史标签已纠正：需要新视觉训练谱系，禁止继续使用冲突监督：'+d)
+                extra={k:v for k,v in labels.items() if k not in prior}
+                if extra:
+                    if records[d]['split']=='holdout':
+                        skipped.append(dict(digest=d,reason='frozen_holdout_feedback'))
+                    else:
+                        additions[d]=dict(labels=extra,model_id=row['model_id'],revision=row['revision'])
                 continue
             with decode(Path(row['source'])) as im:
                 if digest(im)!=d: raise ValueError('原图已变化')
                 h=signature(im)
-            candidates[d]=dict(source=row['source'],dhash=h,labels={k:answer[k] for k in fields},model_id=row['model_id'],revision=row['revision'])
+            candidates[d]=dict(source=row['source'],dhash=h,labels=labels,model_id=row['model_id'],revision=row['revision'])
         # Flat mixed folders have no reliable session metadata. Cluster near duplicates;
         # the resulting split is provisional, not independent real-world acceptance.
         groups=[]
@@ -64,11 +76,20 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
             for g in matches: merged.extend(g); groups.remove(g)
             groups.append(merged)
         groups.sort(key=lambda g:hashlib.sha256(f'{seed}:{min(g)}'.encode()).digest())
-        if not old and len(groups)<2: raise ValueError('需要至少两个不同图像分组')
-        held=max(1,len(groups)//5) if not old else 0
+        reviewed_groups=[g for g in groups if any(candidates[d]['labels'] for d in g)]
+        if not old and len(reviewed_groups)<2: raise ValueError('首次视觉训练需要至少两个不同的已审核图像分组')
+        held={min(g) for g in reviewed_groups[:max(1,len(reviewed_groups)//5)]} if not old else set()
+        def write_labels(stream,d,p,group,split):
+            for k,v in sorted(p['labels'].items()):
+                row=dict(split=split,group=group,task='photo_field_'+k,question='仅标注字段：'+k,images=[dict(path='images/'+d+'.png',label='原图')],answer={k:v},reviewed=True,source_digest=d,model_id=p['model_id'],review_revision=p['revision'])
+                stream.write(json.dumps(row,ensure_ascii=False)+'\n')
         with (stage/'vision'/'dataset.jsonl').open('a',encoding='utf-8') as stream:
-            for i,g in enumerate(groups):
-                split='holdout' if i<held else 'train'
+            for d,p in additions.items():
+                record=records[d]
+                write_labels(stream,d,p,record['group'],record['split'])
+                record['labels'].update(p['labels'])
+            for g in groups:
+                split='holdout' if min(g) in held else 'train'
                 if old and any((candidates[d]['dhash']^p['dhash']).bit_count()<=3 for d in g for p in records.values() if p['split']=='holdout'):
                     skipped.extend(dict(digest=d,reason='near_frozen_holdout') for d in g); continue
                 for d in sorted(g):
@@ -77,13 +98,11 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                         if digest(im)!=d: raise ValueError('原图已变化')
                         name='images/'+d+'.png'; im.save(stage/'vision'/name)
                     write_samples(stage/'vision',stage/'generation',dict(path=name,digest=d,group=group,split=split),side,variants,seed)
-                    for k,v in sorted(p['labels'].items()):
-                        row=dict(split=split,group=group,task='photo_field_'+k,question='仅标注字段：'+k,images=[dict(path=name,label='原图')],answer={k:v},reviewed=True,source_digest=d,model_id=p['model_id'],review_revision=p['revision'])
-                        stream.write(json.dumps(row,ensure_ascii=False)+'\n')
+                    write_labels(stream,d,p,group,split)
                     records[d]=dict(p,group=group,split=split)
         if not all(any(p['split']==s for p in records.values()) for s in ('train','holdout')): raise ValueError('缺少训练或留出数据')
         manifest=dict(settings=settings,photos=records,files=files(stage),split_provisional=True,skipped=skipped)
         (stage/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
         if output.exists(): raise ValueError('禁止覆盖旧快照')
         stage.rename(output)
-    return dict(photos=len(records),added=len(records)-len(old['photos'] if old else {}),skipped=skipped)
+    return dict(photos=len(records),added=len(records)-len(old['photos'] if old else {}),new_reviewed_fields=sum(len(p['labels']) for p in additions.values()),skipped=skipped)

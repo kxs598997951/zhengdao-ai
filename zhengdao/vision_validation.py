@@ -154,6 +154,8 @@ def main():
             or (a.baseline is not None and parent != adapter_snapshot(a.baseline))):
         raise ValueError("评估期间文件发生变化。")
     report = paired_metrics(rows["holdout"], a0, a1, a.minimum)
+    from .vision_comparison import semantic_agreement
+    report["semantic_agreement"] = semantic_agreement(rows["holdout"], a0, a1)
     report.update(base_snapshot=base, data_snapshot=data, adapter_snapshot=snapshot,
                   baseline_replies=a0, candidate_replies=a1, evaluation_policy=policy,
                   baseline_adapter_snapshot=parent)

@@ -354,3 +354,7 @@
 ## V0.1.8-dev.89
 - 恢复39个与dev88 Git blob一致的历史文件（29个测试文件），另补齐scene_audit和scene_candidates原版源码。修复旧注册测试夹具，使用明确模拟的综合评估证据并保留篡改拒绝断言；关闭场景审核及标签测试SQLite连接，保留事务语义。
 - zd89_reg 实际扩大回归64个测试文件，首轮113项/7错误；复测121项计数中120通过、1项导入错误（缺少完整vision_learning.py），8.514秒，未出现两类警告。尚未完整Desktop联合测试或全仓库99个测试文件回归。未关闭阶段10。
+
+## V0.1.8-dev.90
+- 恢复原版desktop.py（Git blob 4ff373e2a9de1d240173024ee04a13b40fa30f67），新增独立原生双工作区联合测试，运行方式：仓库根目录 PYTHONPATH=. xvfb-run -a python tests/check_native_desktop.py。
+- 实际1项通过（0.894秒），真实Tk Desktop、LearningPanel、异步线程/队列、图片文件、PNG输出、SQLite及资源锁；core/quality/service、个人样本存储、模型和任务进程为测试替身，未执行main启动链或真实模型。最初测试文件对话框模拟未生效导致超时，改为直接模拟实际导入对象后通过。独立测试不纳入常规discover，避免替身污染其他测试。阶段10未关闭；64/99测试文件回归仍有1个导入错误。

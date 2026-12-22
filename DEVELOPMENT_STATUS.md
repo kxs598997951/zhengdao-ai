@@ -372,3 +372,6 @@
 ## V0.1.8-dev.94
 - zd94_reg 恢复4个历史测试文件（adaptive_training、staged_training、vision_validation、model_registry），原版Git blob均一致。前三个9项通过；原版model_registry三项因旧审批夹具被综合评估门禁拒绝，更新为明确模拟的综合证据并保留旧报告拒绝、篡改及回滚断言，生产门禁未修改。
 - 实际全恢复范围179项通过（7.975秒），87/99常规测试文件；DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。CPU小模型真实反向传播，GPU资源模拟。剩12个测试文件、正式启动链及真实模型待验证，阶段10未关闭。
+
+## V0.1.8-dev.95
+- zd95_reg 恢复3个原版测试文件（deployment、file_input、raw_input）及3个原版源码文件（deployment、core、raw_input），6个Git blob逐一核对dev94一致。实际回归182项通过（9.241秒），最终184项通过（13.404秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。真实6000×4000 JPEG大于20MB读取与像素一致性，RAW使用模拟解码器，部署资源模拟。90/99常规测试文件；剩9个：bootstrap、console_progress、download_queue、download_sources、environment_reuse、model_switch、pipeline、quality、training。旧增量包中部分启动脚本与当前版本不同，不用旧脚本代替当前源码。当前容器缺少diffusers/peft/transformers/rawpy，正式启动链和真实模型未验证。仅更新版本与验证记录，生产逻辑未修改；阶段10未关闭。

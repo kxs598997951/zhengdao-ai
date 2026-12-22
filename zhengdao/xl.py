@@ -9,6 +9,7 @@ from .hardware import schedule, probe
 from .image_budget import canvas_size
 from .xl_retry import retry_stage, StageError
 from .xl_disk import check_space, install_hooks
+from .xl_stream import load_disk_unet
 
 XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
             "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
@@ -65,6 +66,8 @@ class XL:
             if mode == 'disk':
                 if resources.device != 'cuda' or offload_dir is None:
                     raise StageError('磁盘卸载当前仅支持 CUDA 子进程。', resource=True)
+                if self.adapter:
+                    raise StageError('流式磁盘卸载暂不支持 LoRA；继续尝试其他策略。', resource=True)
                 try:
                     check_space(self.path, Path(offload_dir).parent)
                 except RuntimeError as exc:
@@ -73,9 +76,12 @@ class XL:
             image, matte, crop = model_inputs(rgb, mask, compact=compact)
             self.policies.append(f"{policy}:{image.width}x{image.height}")
             print(f"SDXL {policy}: {image.width}x{image.height}; RAM {resources.free_ram:.2f} GiB; VRAM {resources.free_vram}", flush=True)
+            components = {}
+            if mode == 'disk':
+                components['unet'] = load_disk_unet(self.path, offload_dir, torch.device('cuda:0'))
             pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
                 str(self.path), variant="fp16", torch_dtype=torch.float16,
-                local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
+                local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True, **components)
             if pipe.unet.config.in_channels != 9:
                 raise ValueError("需要 SDXL 9 通道专用修补模型。")
             if self.adapter:
@@ -84,7 +90,7 @@ class XL:
             pipe.enable_vae_tiling()
             pipe.enable_vae_slicing()
             if mode == "disk":
-                install_hooks(pipe, offload_dir, torch.device("cuda:0"))
+                install_hooks(pipe, offload_dir, torch.device("cuda:0"), unet_ready=True)
             elif policy == "model":
                 pipe.enable_model_cpu_offload()
             elif policy == "sequential":

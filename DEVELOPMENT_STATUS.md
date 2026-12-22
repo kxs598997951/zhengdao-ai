@@ -21,3 +21,8 @@
 - 任务2：增加实验性 CUDA UNet 磁盘卸载路径，在紧凑尺寸前尝试，其他组件 CPU 卸载；独立子进程临时目录存放权重映射，退出后清理，不改模型原文件。磁盘空间预检按 UNet 文件大小加 1 GiB 余量。
 - 本地隔离目录执行 python -m unittest discover -s tests -v，仅 xl_disk 磁盘预算测试 1 项通过。实际测试文件 Git blob SHA：helper 99fc8164ae1618098698d872d341d63f7b016865，test 31c803c98871059272efda7a4f94f619f882593e。更新后的 retry 测试尚未执行。
 - 当前环境无 accelerate/diffusers，真实卸载 hook、CUDA/LoRA 兼容性未验证。该实现仍需先加载 FP16 pipeline，不能解决初始加载峰值；磁盘策略不保证更低显存。量化未实现。任务1真实训练仍待验证。main 不变。
+
+## V0.1.8-dev.13
+- 任务2：实验性流式 UNet 磁盘加载，使用 meta 初始化、逐张量读取本地 Safetensors、生成 Accelerate 磁盘索引，避免先加载完整 UNet；严格核对键及形状，不修改源权重。LoRA 暂跳过该路径，保留其他重试策略。
+- 实际在本地隔离目录执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU torch/Safetensors，小权重文件，模拟 Accelerate writer）。helper blob fcd027ec3f6528cf251961bc7cdd403301d4fd7c，test blob 46dd2fad1879a3fb12e54799a8de89565b12a73f。
+- 当前容器无 accelerate/diffusers/bitsandbytes/peft，未执行真实 UNet meta 初始化、磁盘 hook 或完整 pipeline；峰值内存、质量、量化及真实训练未验证。现有安全门槛未降低。main 不变。

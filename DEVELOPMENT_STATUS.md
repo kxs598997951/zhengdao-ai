@@ -375,3 +375,7 @@
 
 ## V0.1.8-dev.95
 - zd95_reg 恢复3个原版测试文件（deployment、file_input、raw_input）及3个原版源码文件（deployment、core、raw_input），6个Git blob逐一核对dev94一致。实际回归182项通过（9.241秒），最终184项通过（13.404秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。真实6000×4000 JPEG大于20MB读取与像素一致性，RAW使用模拟解码器，部署资源模拟。90/99常规测试文件；剩9个：bootstrap、console_progress、download_queue、download_sources、environment_reuse、model_switch、pipeline、quality、training。旧增量包中部分启动脚本与当前版本不同，不用旧脚本代替当前源码。当前容器缺少diffusers/peft/transformers/rawpy，正式启动链和真实模型未验证。仅更新版本与验证记录，生产逻辑未修改；阶段10未关闭。
+
+## V0.1.8-dev.96
+- zd96_reg 恢复当前bootstrap.py、download_progress.py、test_console_progress.py、test_training.py，四个文件与dev95 Git blob一致。控制台4项通过。首次未使用Xvfb的回归出现Tk显示连接错误，改用xvfb-run -a后实际189项运行记录（188通过、1跳过、0失败，13.442秒）。跳过为test_training，缺少diffusers/peft；尝试pip索引及Git拉取均因DNS不可用失败。未将跳过计为通过。92/99测试文件已纳入本地回归，其中91个无跳过；剩7个未恢复：bootstrap、download_queue、download_sources、environment_reuse、model_switch、pipeline、quality。现有本地prepare-full.py不是当前版本，不使用旧源码代替。
+- 另执行当前bootstrap.main两次独立路由断言（默认与显式训练资产），真实choose、临时目录、startup_lock；资源探测、依赖安装、资产准备、子进程为模拟。确认离线参数、profile、原生desktop模块启动命令与参数透传。非真实启动全链路。发现历史bootstrap测试未适配新增profile参数，历史training测试仍按旧fit返回值使用；待依赖及源码恢复后修订并实测。生产逻辑未修改，阶段10未关闭。

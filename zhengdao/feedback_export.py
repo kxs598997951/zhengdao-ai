@@ -3,7 +3,7 @@ import hashlib
 import json
 import tempfile
 from pathlib import Path
-from PIL import Image
+from .batch_corpus import signature
 from .corpus import decode
 from .label_review import connection, latest
 from .photo_labels import FIELDS, validate_labels
@@ -38,8 +38,7 @@ def export(database, output, model_id, assignments):
                 with decode(Path(source['source'])) as im:
                     if hashlib.sha256(str(im.size).encode()+im.tobytes()).hexdigest()!=digest:
                         raise ValueError('原图已变化')
-                    gray=list(im.convert('L').resize((9,8),Image.Resampling.LANCZOS).getdata())
-                    h=sum((gray[y*9+x]>gray[y*9+x+1])<<(y*8+x) for y in range(8) for x in range(8))
+                    h=signature(im)
                     if any(split!=a['split'] and (h^other).bit_count()<=3 for split,other in hashes):
                         raise ValueError('训练和留出集存在近重复图像')
                     hashes.append((a['split'],h))

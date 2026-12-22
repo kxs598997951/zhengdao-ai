@@ -346,3 +346,7 @@
 ## V0.1.8-dev.87
 - 恢复5个缺失源码模块，逐一核对Git blob与dev86一致。原42项测试的10个导入错误消除；实际发现两个旧测试夹具不符合现行审批/训练权重验证规则，更新测试数据及拒绝无效证据断言，不降低生产校验标准。
 - zd87_reg实际43项通过（5.745秒），Xvfb原生窗口、CPU小张量、模拟模型服务；仍有SQLite ResourceWarning及Pillow弃用警告。不是完整仓库回归；完整Desktop与真实模型/实机验收未执行。阶段10未关闭。
+
+## V0.1.8-dev.88
+- 修复素材导入测试SQLite连接未关闭，统一反馈导出与批量素材dHash算法，改用L模式tobytes避免Pillow getdata弃用，保持历史指纹位序。
+- zd88_reg实际44项通过（4.793秒），DeprecationWarning作为错误，ResourceWarning全部显示，未出现两类警告；新增RGB/L及三种尺寸指纹兼容测试。仍为局部回归，完整Desktop及全仓库回归待执行。

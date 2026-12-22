@@ -15,7 +15,7 @@ def digest(im):
 
 
 def signature(im):
-    p = list(im.convert('L').resize((9, 8), Image.Resampling.LANCZOS).getdata())
+    p = im.convert('L').resize((9, 8), Image.Resampling.LANCZOS).tobytes()
     return sum((p[y*9+x] > p[y*9+x+1]) << (y*8+x) for y in range(8) for x in range(8))
 
 

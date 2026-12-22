@@ -1,4 +1,5 @@
 import io
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ class IntakeTest(unittest.TestCase):
             (root/'broken.jpg').write_bytes(b'broken')
             self.assertEqual(ingest(root,db),dict(batch=1,added=2,duplicate=1,rejected=2))
             self.assertEqual(ingest(root,db),dict(batch=2,added=0,duplicate=3,rejected=2))
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con:
                 rows=con.execute('SELECT width,height,thumbnail FROM photos').fetchall()
                 self.assertEqual(len(rows),2)
                 for w,h,thumb in rows:

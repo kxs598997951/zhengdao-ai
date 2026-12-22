@@ -127,3 +127,7 @@
 ## V0.1.8-dev.34
 - 新增本地 SAM2 checkpoint 延迟加载接口，接入 Studio 与桌面显式实验参数；分割结束释放 predictor，默认 CPU 避免与生成模型竞争显存，不自动启用。仅使用可信本地权重。无类别特化。
 - 本轮实际执行 /mnt/data/zd34 python -m unittest discover -s tests -v，2项通过（0.002s），源码 blob 1281c2cdad4bad7f776c7c2f585460c71b82c0f3，测试 af35c3e99ca84cd037552b69ffc4ecb55144b58a。SAM2 API 使用 mock，未安装真实 SAM2、未下载 checkpoint、未运行桌面集成或实机分割。默认 CPU 是暂定实验策略，硬件自动选择及权重校验部署尚待完善。训练权重实际应用和生成模型增量训练本轮未修改。main 不变。
+
+## V0.1.8-dev.35
+- CandidateVision 提供与 Editor worker.chat 兼容的候选评估接口，转换本地 JPEG 与文本为原生多模态输入，调用已有 PEFT runtime 加载基础模型与训练适配器，生成回复，前后校验权重指纹。选择原生推理避免未经验证的 GGUF 转换。仅候选评估接口，不修改默认推理或激活逻辑。无类别特化。
+- 本轮实际执行 /mnt/data/zd35 python -m unittest discover -s tests -v，2项通过（0.010s），源码 blob d2c04deb754ee158149591e809b5f5a71bcf8bd5，测试 a8fa58d6f8073a42e962f7d014cc30fc1df981c9。仅真实 JPEG 解码与拒绝远程图像测试；未执行 CandidateVision.chat、Qwen/PEFT 实际权重加载或完整编辑。原生推理未提供 llama.cpp JSON grammar 约束，现有 structured 校验仍会拒绝无效回复；每次 chat 重新加载与哈希成本高，低显存 NF4 推理、候选评估入口、生产权重注册/激活、生成模型增量训练仍待完善。main 不变。

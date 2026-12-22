@@ -70,15 +70,19 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         expected=meta.get('weights_sha256' if name=='vision' else 'adapter_sha256')
         if meta.get('status')!='candidate_unverified' or meta.get('parameter_evidence',{}).get('changed') is not True or not expected or fingerprint(weight)!=expected:
             raise ValueError('训练器未发布有效候选记录：'+name)
+    published = {}
     for name,cmd in [('vision',v),('generation',g)]:
         verify_inputs()
         if not (output/name).exists():
             runner(cmd,check=True)
         verify_inputs()
         verify_candidate(name)
+        published[name] = tree_snapshot(output/name)
     # A later trainer must not invalidate an earlier candidate.
     for name in ('vision','generation'):
         verify_candidate(name)
+        if tree_snapshot(output/name) != published[name]:
+            raise ValueError('候选权重或配置在发布后发生变化：'+name)
     return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}
 
 

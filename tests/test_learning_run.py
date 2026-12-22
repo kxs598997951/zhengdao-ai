@@ -60,6 +60,23 @@ class Integration(unittest.TestCase):
                 (self.o/'vision'/'adapter_model.safetensors').write_bytes(b'changed')
         with self.assertRaises(ValueError): self.invoke(runner=mutate)
         self.assertEqual(len(self.calls),2)
+    def test_final_stage_replaces_candidate_and_matching_digest(self):
+        def mutate(cmd,check):
+            self.runner(cmd,check)
+            if cmd[2]=='zhengdao.train':
+                folder=self.o/'vision'; weight=folder/'adapter_model.safetensors'
+                weight.write_bytes(b'replacement')
+                meta=folder/'training.json'; record=json.loads(meta.read_text())
+                record['weights_sha256']=fingerprint(weight)
+                meta.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError,'发布后发生变化'): self.invoke(runner=mutate)
+        self.assertEqual(len(self.calls),2)
+    def test_final_stage_changes_candidate_config(self):
+        def mutate(cmd,check):
+            self.runner(cmd,check)
+            if cmd[2]=='zhengdao.train':
+                (self.o/'vision'/'adapter_config.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError,'发布后发生变化'): self.invoke(runner=mutate)
     def test_resolution(self):
         v,g=commands(self.c,self.m,self.v,self.o)
         self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--accumulation')+1],'4')

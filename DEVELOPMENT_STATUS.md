@@ -91,3 +91,8 @@
 - 新增 model_identity：流式计算主模型与视觉投影权重 SHA256，拒绝相同主模型字节的审核者（即使文件名或投影不同）。scene_candidates.prepare 自动记录教师权重身份；scene_audit.screen_local 接入现有本地视觉推理结构化审核接口，输出仍为未批准的初筛。未新增类别特化规则。
 - 实际容器 /mnt/data/zd26 执行 python -m unittest discover -s tests -v，3项通过（0.004s）。git hash-object: model_identity.py e9c985e02ee1b845655e465d608d1df61ec2d282，test_model_identity.py 512f7802fe03a9d35488177fcde6625a11648b74。仅小文件指纹测试，未执行真实权重、审核推理或集成测试。此前 dev.25 等测试记录本轮未复核，不作为本轮证据。
 - 不同权重字节不证明不同基础模型或独立判断能力；量化变体仍可能同源。教师指纹为构建开始时记录，尚未实现运行期间不可变权重保障。旧候选缺少指纹需重新生成。审核逐条接口尚未批量化，冻结划分及断点续跑未完成。未训练或激活权重，main 不变。
+
+## V0.1.8-dev.27
+- scene_snapshot 持久化素材根目录、划分种子、照片及冻结留出分组；scene_candidates.prepare 支持 previous 快照并复用 batch_corpus.split_photos 的冻结留出与近重复隔离逻辑。清单与候选一起写入新快照，不覆盖旧目录。未增加类别特化规则。
+- 实际容器 /mnt/data/zd27 执行 python -m unittest discover -s tests -v，3项通过（0.006s）。git hash-object: scene_snapshot.py 63f6a0c604ce4a1b50fa11f191d4e95aa217bb84，test_scene_snapshot.py 03cce9524cff867064a38735e09cb24685bf4367。仅清单单元测试，未执行 prepare 集成及真实模型。dev.26 的历史测试执行证据本轮未核实，不计入本轮结果。
+- 增量划分不等于增量推理：当前仍重新生成训练侧候选；断点续跑、批量审核及真实训练未完成。旧快照无清单不能直接继承；冻结分组被去重至空时清单会拒绝后续导入，需集成测试完善。main 不变。

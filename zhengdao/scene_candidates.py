@@ -10,7 +10,7 @@ from .scene_semantics import validate_scene
 QUESTION = '分析原图可见内容、空间关系、材质、光影、遮挡及不确定性。'
 
 
-def build(root, output, photos, teacher, decode, teacher_id, teacher_identity=None):
+def build(root, output, photos, teacher, decode, teacher_id, teacher_identity=None, snapshot_manifest=None):
     root, output = Path(root).resolve(), Path(output).resolve()
     if not root.is_dir() or output.exists() or root == output or root in output.parents or output in root.parents:
         raise ValueError('输入与新输出目录必须独立。')
@@ -58,24 +58,29 @@ def build(root, output, photos, teacher, decode, teacher_id, teacher_identity=No
         report = dict(candidates=count, holdout_skipped=sum(p['split']=='holdout' for p in photos),
                       errors=errors, reviewed=False, teacher_id=teacher_id)
         (stage / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        if snapshot_manifest is not None:
+            (stage / 'manifest.json').write_text(json.dumps(snapshot_manifest, ensure_ascii=False, indent=2), encoding='utf-8')
         if output.exists():
             raise ValueError('禁止覆盖旧快照。')
         stage.rename(output)
     return report
 
 
-def prepare(root, output, worker, teacher_id, seed=42):
+def prepare(root, output, worker, teacher_id, seed=42, previous=None):
     """Reuse the existing group/near-duplicate split and local vision runtime."""
     import numpy as np
     from .batch_corpus import scan, split_photos
     from .corpus import decode
     from .quality import run_task
     from .model_identity import vision_identity
+    from .scene_snapshot import manifest, load_previous
     identity = vision_identity(worker)
     root = Path(root).resolve()
     photos, scan_errors = scan(root)
-    selected, held, skipped = split_photos(photos, seed, None)
+    prior = load_previous(previous, root, seed)
+    selected, held, skipped = split_photos(photos, seed, prior)
+    snapshot = manifest(root, seed, selected, held)
     def teacher(im, question):
         return run_task(worker, 'scene', question, [('原图', np.asarray(im))])
-    report = build(root, output, selected, teacher, decode, identity['id'], teacher_identity=identity)
+    report = build(root, output, selected, teacher, decode, identity['id'], teacher_identity=identity, snapshot_manifest=snapshot)
     return dict(report, scan_errors=scan_errors, holdout_groups=held, skipped=skipped)

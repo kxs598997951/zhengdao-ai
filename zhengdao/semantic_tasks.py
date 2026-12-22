@@ -49,6 +49,11 @@ TASKS = {
 }
 
 
+# Field-specific supervision avoids training on unchecked model predictions.
+for field in LABEL_FIELDS:
+    TASKS['photo_field_'+field] = Task(LABEL_SYSTEM+' 本任务只输出字段 '+field+'，不得输出其他字段。', {field:str}, (1,), ())
+
+
 def task_spec(name):
     if not isinstance(name, str) or name not in TASKS:
         raise ValueError("未知视觉任务。")
@@ -85,6 +90,11 @@ def validate_answer(fields, answer):
 
 def validate_task_answer(task, answer):
     result = validate_answer(task_spec(task).fields, answer)
+    if task.startswith("photo_field_"):
+        field = task.removeprefix("photo_field_")
+        example = {k: ("待确认" if k == "primary" else "" if k == "tags" else "未确认") for k in LABEL_FIELDS}
+        example.update(result)
+        validate_labels(example)
     if task == "photo_labels":
         return validate_labels(result)
     return validate_scene(result) if task == "scene" else result

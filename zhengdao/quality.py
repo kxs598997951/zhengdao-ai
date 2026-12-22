@@ -14,7 +14,7 @@ from PIL import Image
 from .core import Frame, bounds, checked_mask, compose, expand
 from .intent import validate_instruction
 
-from .semantic_tasks import PLAN, JUDGE, PLANNER, REVIEWER, task_spec, validate_image_count, response_schema, validate_answer
+from .semantic_tasks import PLAN, JUDGE, PLANNER, REVIEWER, task_spec, validate_image_count, response_schema, validate_answer, validate_task_answer
 
 
 def thumbnail(rgb, limit=768):
@@ -54,7 +54,7 @@ def structured(worker, system, text, images, fields):
 def run_task(worker, task, text, images):
     spec = task_spec(task)
     validate_image_count(task, len(images))
-    return structured(worker, spec.system, text, images, spec.fields)
+    return validate_task_answer(task, structured(worker, spec.system, text, images, spec.fields))
 
 
 def protected_equal(before, after, mask):

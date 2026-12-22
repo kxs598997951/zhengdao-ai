@@ -4,7 +4,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from .semantic_tasks import TASKS, task_spec, validate_answer
+from .semantic_tasks import TASKS, task_spec, validate_task_answer
+from .scene_semantics import control_result
 
 
 def sha256(path):
@@ -49,7 +50,7 @@ def verify_candidate(adapter, base, data=None):
 def score_reply(row, reply):
     spec = task_spec(row["task"])
     try:
-        value = validate_answer(spec.fields, json.loads(reply))
+        value = validate_task_answer(row["task"], json.loads(reply))
         valid = True
     except (ValueError, TypeError):
         value = None
@@ -58,7 +59,7 @@ def score_reply(row, reply):
     exact = {k: bool(valid and value[k] == row["answer"][k]) for k in keys}
     score_error = abs(value["score"] - row["answer"]["score"]) if valid and row["task"] == "review" else None
     return {"schema_ok": bool(valid), "control_exact": exact,
-            "all_controls_correct": all(exact.values()), "score_error": score_error}
+            "all_controls_correct": control_result(exact), "score_error": score_error}
 
 
 def paired_metrics(rows, baseline, candidate, minimum=20):
@@ -71,21 +72,22 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
     # Keep the original plan/review coverage requirement; include any added task present.
     for task in (name for name in TASKS if name in ("plan", "review") or any(d["task"] == name for d in details)):
         part = [d for d in details if d["task"] == task]
-        entry = {"samples": len(part), "groups": len({d["group"] for d in part})}
+        entry = {"samples": len(part), "groups": len({d["group"] for d in part}),
+                 "semantic_only": not TASKS[task].controls}
         for side in ("baseline", "candidate"):
             scores = [d[side] for d in part]
             errors = [s["score_error"] for s in scores if s["score_error"] is not None]
             entry[side] = {"schema_ok": sum(s["schema_ok"] for s in scores),
-                           "all_controls_correct": sum(s["all_controls_correct"] for s in scores),
+                           "all_controls_correct": None if entry["semantic_only"] else sum(s["all_controls_correct"] for s in scores),
                            "score_mae": math.fsum(errors)/len(errors) if errors else None}
         summary[task] = entry
     # This screen evaluates only structured control fields, not visual semantics.
     enough = all(s["samples"] >= minimum and s["groups"] >= 2 for s in summary.values())
     no_regression = all(s["candidate"]["schema_ok"] == s["samples"] and
-                        s["candidate"]["all_controls_correct"] >= s["baseline"]["all_controls_correct"]
+                        (s["semantic_only"] or s["candidate"]["all_controls_correct"] >= s["baseline"]["all_controls_correct"])
                         for s in summary.values())
     improvement = any(s["candidate"]["all_controls_correct"] > s["baseline"]["all_controls_correct"]
-                      for s in summary.values())
+                      for s in summary.values() if not s["semantic_only"])
     return {"tasks": summary, "minimum_per_task": minimum, "rows": details,
             "control_screen_passed": enough and no_regression and improvement,
             "semantic_review_required": True, "approved_for_activation": False}

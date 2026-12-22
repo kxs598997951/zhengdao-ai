@@ -11,7 +11,7 @@ from .adaptive_training import vision_footprint, run_adaptive
 from .checkpoint import Checkpoint, checkpoint_path, seed_step
 from .replay import snapshot, require_history
 from .training_schedule import epoch_indices
-from .semantic_tasks import TASKS, task_spec, validate_answer, validate_image_count
+from .semantic_tasks import TASKS, task_spec, validate_task_answer, validate_image_count
 
 
 def load_dataset(manifest):
@@ -28,7 +28,7 @@ def load_dataset(manifest):
                 or not isinstance(task, str) or task not in TASKS or r.get("reviewed") is not True
                 or not isinstance(r["question"], str) or not r["question"].strip()):
             raise ValueError("需要人工复核的视觉任务标签、明确分组及训练/留出划分。")
-        validate_answer(task_spec(task).fields, r["answer"])
+        validate_task_answer(task, r["answer"])
         items = r["images"]
         if not isinstance(items, list):
             raise ValueError("图像清单必须为列表。")

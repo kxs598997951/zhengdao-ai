@@ -1,5 +1,6 @@
 """Shared open-vocabulary vision contracts for inference, training and evaluation."""
 from dataclasses import dataclass
+from .scene_semantics import SCENE_FIELDS, SCENE_SYSTEM, validate_scene
 
 PLAN = {"operation": ["remove", "fill", "outpaint", "unclear"], "scene": str,
         "protect": str, "shadow": str, "prompt": str, "negative": str}
@@ -38,6 +39,7 @@ class Task:
 
 
 TASKS = {
+    "scene": Task(SCENE_SYSTEM, SCENE_FIELDS, (1,), ()),
     "plan": Task(PLANNER, PLAN, (3, 4), ("operation",)),
     "review": Task(REVIEWER, JUDGE, (5,), ("intent", "shadow_ok", "seam_ok")),
     "locate": Task(SYSTEM, LOCATE, (1,), ("safe",)),
@@ -77,3 +79,8 @@ def validate_answer(fields, answer):
         if not valid:
             raise ValueError("非法视觉答案字段：" + key)
     return answer
+
+
+def validate_task_answer(task, answer):
+    result = validate_answer(task_spec(task).fields, answer)
+    return validate_scene(result) if task == "scene" else result

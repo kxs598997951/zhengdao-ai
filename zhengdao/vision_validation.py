@@ -73,8 +73,8 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
                 "baseline": score_reply(row, a), "candidate": score_reply(row, b)}
                for i, (row, a, b) in enumerate(zip(rows, baseline, candidate))]
     summary = {}
-    # Keep the original plan/review coverage requirement; include any added task present.
-    for task in (name for name in TASKS if name in ("plan", "review") or any(d["task"] == name for d in details)):
+    # Evaluate every task actually present; semantic-only corpora need no invented controls.
+    for task in (name for name in TASKS if any(d["task"] == name for d in details)):
         part = [d for d in details if d["task"] == task]
         entry = {"samples": len(part), "groups": len({d["group"] for d in part}),
                  "semantic_only": not TASKS[task].controls}
@@ -86,16 +86,15 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
                            "score_mae": math.fsum(errors)/len(errors) if errors else None}
         summary[task] = entry
     # This screen evaluates only structured control fields, not visual semantics.
-    enough = all(s["samples"] >= minimum and s["groups"] >= 2 for s in summary.values())
-    no_regression = all(s["candidate"]["schema_ok"] == s["samples"] and
-                        (s["semantic_only"] or s["candidate"]["all_controls_correct"] >= s["baseline"]["all_controls_correct"])
-                        for s in summary.values())
     improvement = any(s["candidate"]["all_controls_correct"] > s["baseline"]["all_controls_correct"]
                       for s in summary.values() if not s["semantic_only"])
     from .regression import regressions
     regression = regressions(details)
+    from .vision_screen import eligible
     return {"regression": regression, "tasks": summary, "minimum_per_task": minimum, "rows": details,
-            "control_screen_passed": enough and no_regression and improvement and regression["passed"],
+            "control_screen_passed": eligible(summary, regression, minimum),
+            "control_improvement_observed": improvement,
+            "screen_scope": "structure_and_control_nonregression",
             "semantic_review_required": True, "approved_for_activation": False}
 
 

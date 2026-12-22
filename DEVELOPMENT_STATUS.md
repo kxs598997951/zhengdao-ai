@@ -422,3 +422,7 @@
 ## V0.1.8-dev.107 — 部署专项复核
 - 复用现有启动器、依赖检查、资产下载及资源配置，不新增生产机制。zd106_reg 实际执行test_bootstrap、test_environment_reuse、test_download_queue、test_download_sources、test_model_switch、test_deployment共40项，全部通过（8.933秒）。上述六个测试文件及bootstrap.py、prepare-full.py、dependency_check.py共九个Git blob与dev106一致。包含真实本地HTTP下载及断点、摘要验证，安装及硬件部分模拟；非Windows/Mac实机启动或实际GPU验证。
 - 检查确认requirements-quality包含diffusers、PEFT、transformers、accelerate等训练依赖，启动器验证实际导入与后端张量；原始4B训练资产需显式--training-assets。云端完整模型与训练依赖仍未验证。旧test_training调用fit返回值不匹配，下一轮全量回归前修正并明确依赖跳过。下一步全量回归及部署文档，不创建正式交付分支。
+
+## V0.1.8-dev.108 — 遗留测试接口与部署文档
+- 修正test_training.py调用fit的返回值，增加参数变化及序列化一致性断言，不修改生产训练逻辑或审批门禁。实际py_compile通过，unittest发现1项、跳过1项（diffusers/peft缺失），未执行训练计算。测试文件Git blob 3506dfe5235106b899e5102cae182ce03bb1dbfb。
+- 当前容器没有此前zd106_reg目录，git ls-remote因DNS失败；无法在本轮重新执行全量回归或定位上一轮退出超时。历史记录不得计作本轮测试。更新部署文档的资源选择、原生入口及Windows训练准备命令。增量包仍待回归和文件核验；未创建正式交付分支。无类别特化、无自动激活。

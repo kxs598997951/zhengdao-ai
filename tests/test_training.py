@@ -26,8 +26,10 @@ class Training(unittest.TestCase):
         sample[2][:, :, :, :3] = 0
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/"adapter"
-            losses = fit(model, DDPMScheduler(), [sample], 2, torch.device("cpu"), torch.float32, path)
+            losses, evidence = fit(model, DDPMScheduler(), [sample], 2, torch.device("cpu"), torch.float32, path)
             self.assertEqual(len(losses), 2)
+            self.assertTrue(evidence['changed'])
+            self.assertTrue(evidence['serialized_weights']['exact_match'])
             cls = StableDiffusionXLInpaintPipeline
             state, alpha = cls.lora_state_dict(str(path), local_files_only=True, use_safetensors=True,
                                                weight_name="pytorch_lora_weights.safetensors")

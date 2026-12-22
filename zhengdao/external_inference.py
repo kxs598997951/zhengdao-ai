@@ -43,7 +43,8 @@ def reviewer_binding(worker, source, evaluated_source, binding):
     if identity['model_sha256'] in hashes:
         raise ValueError('Reviewer weights overlap evaluated model')
     return dict(identity, source=source, evaluated_source=evaluated_source,
-                provenance='operator_declared_not_independently_verified'), hashes
+                provenance='operator_declared_not_independently_verified',
+                files=dict(model=str(Path(worker.model).resolve()), mmproj=str(Path(worker.mmproj).resolve()))), hashes
 
 
 def vision_pairs(base, adapter, parent, rows, root, max_tokens):
@@ -69,9 +70,14 @@ def generation_pairs(base, adapter, parent, rows, root, output, factory=None):
             rgb = np.array(ImageOps.exif_transpose(im).convert('RGB'))
         h,w = rgb.shape[:2]
         mask = np.zeros((h,w),bool); mask[h//3:2*h//3,w//3:2*w//3] = True
+        if row.get('intent') in ('remove','fill'):
+            with Image.open(root/row['mask']) as matte:
+                mask = np.asarray(matte.convert('L')) == 255
         src = rgb.copy(); src[mask] = 0
         seed = int.from_bytes(hashlib.sha256(row['id'].encode()).digest()[:4],'big')
         prompt = 'Reconstruct the missing region naturally, matching the surrounding structure, texture and light.'
+        if row.get('intent') in ('remove','fill'):
+            prompt = row['prompt']
         images, policies = [], []
         for label,weight in [('baseline',parent),('candidate',adapter)]:
             engine = factory(base,weight)
@@ -101,8 +107,8 @@ def run(snapshot, corpus, root, kind, base, adapter, parent, primary, worker,
         meta = json.loads((adapter/'training.json').read_text())
         pairs = vision_pairs(base,adapter,parent,rows,root,meta['max_tokens'])
     else:
-        if any(r['intent'] != 'reconstruction' for r in rows):
-            raise ValueError('External generation runner currently supports reconstruction only')
+        if any(r['intent'] not in ('reconstruction','remove','fill') for r in rows):
+            raise ValueError('External generation runner requires reconstruction, remove or fill')
         pairs = generation_pairs(base,adapter,parent,rows,root,output.with_suffix('.images'))
     if binding != model_binding(kind,base,adapter,parent):
         raise ValueError('Inference weights changed')

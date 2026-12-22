@@ -13,6 +13,8 @@ def primary_for(adapter, report, kind):
             or result.get('approved_for_activation') is not False
             or result.get('comparable_policy') is not True):
         raise ValueError('Comprehensive evaluation required')
+    from .reviewer_provenance import validate
+    validate(result.get('reviewer', {}), json.loads((adapter/'training.json').read_text(encoding='utf-8')))
     external = result['external_snapshot']
     semantic = result['semantic']
     rows = external['rows']

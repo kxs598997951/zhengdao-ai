@@ -19,6 +19,12 @@ class ApprovalTest(unittest.TestCase):
             rows=[dict(id=str(i),group=str(i%2)) for i in range(20)]
             reviews=[dict(r,kind='generation',baseline={'verdict':'contradicted'},candidate={'verdict':'supported'}) for r in rows]
             report=root/'report.json'; data=dict(schema=1,kind='generation',screen_passed=True,approved_for_activation=False,comparable_policy=True,external_snapshot=dict(minimum=20,rows=rows),semantic=dict(semantic_screen_passed=True,rows=reviews),primary_report=str(primary),binding=dict(training=fingerprint(a/'training.json'),weights={WEIGHT:sha},primary=fingerprint(primary)))
+            write(report,data)
+            with self.assertRaises(ValueError): reg.approve('legacy',a,report,'human','notes')
+            from zhengdao.external_inference import reviewer_binding
+            from types import SimpleNamespace
+            model,proj=root/'reviewer',root/'proj'; model.write_bytes(b'reviewer'); proj.write_bytes(b'projection')
+            data['reviewer'],_=reviewer_binding(SimpleNamespace(model=model,mmproj=proj),'source-b','source-a',dict(base=tree_snapshot(base),current={},parent=None))
             write(report,data); reg.approve('v1',a,report,'human','notes'); reg.activate('v1'); self.assertEqual(reg.current(),a)
             data['semantic']['rows'][0]['candidate']['verdict']='uncertain'; write(report,data)
             with self.assertRaises(ValueError): reg.current()

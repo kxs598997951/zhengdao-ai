@@ -40,7 +40,7 @@ def evaluate(snapshot, corpus, root, kind, adapter, primary_report, judge, revie
         path = root/row['path']
         a, b, comparable = paired(row, path)
         policies.append(comparable is True)
-        cases.append(dict(id=row['id'], group=row['group'], kind=kind, question=row['question'], images=[path], baseline=a, candidate=b))
+        cases.append(dict(id=row['id'], group=row['group'], kind=kind, question=row['question'], images=[path]+([root/row['mask']] if kind=='generation' and 'mask' in row else []), baseline=a, candidate=b))
     semantic = screen(cases, judge, snapshot['minimum'])
     verify(snapshot, corpus, root)
     if binding() != before:

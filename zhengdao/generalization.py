@@ -44,8 +44,25 @@ def inventory(corpus, root, cases, minimum=20):
             raise ValueError('External image duplicates historical or evaluation photo')
         if sha != fingerprint(path):
             raise ValueError('External image changed')
+        extra = {}
+        if case['intent'] in ('remove', 'fill'):
+            from PIL import Image
+            import numpy as np
+            if not isinstance(case.get('prompt'), str) or not case['prompt'].strip():
+                raise ValueError('Edit prompt required')
+            mask = (root/case['mask']).resolve(strict=True)
+            if root not in mask.parents:
+                raise ValueError('Mask escapes root')
+            mask_sha = fingerprint(mask)
+            with Image.open(mask) as matte, decode(path) as original:
+                m = np.asarray(matte.convert('L'))
+                if matte.size != original.size or not np.isin(m, [0,255]).all() or not m.any() or (m==255).all():
+                    raise ValueError('Invalid edit mask')
+            if mask_sha != fingerprint(mask):
+                raise ValueError('Mask changed')
+            extra = dict(mask=mask.relative_to(root).as_posix(), mask_sha256=mask_sha, prompt=case['prompt'])
         hashes.append(h)
-        rows.append(dict({k:case[k] for k in ('id','group','scene','subject','intent','question','reviewer')}, path=path.relative_to(root).as_posix(), sha256=sha, digest=d, dhash=h))
+        rows.append(dict({k:case[k] for k in ('id','group','scene','subject','intent','question','reviewer')}, path=path.relative_to(root).as_posix(), sha256=sha, digest=d, dhash=h, **extra))
     if len({r['group'] for r in rows}) < 2 or before != fingerprint(manifest):
         raise ValueError('Insufficient source groups or changed training manifest')
     return dict(schema=1, corpus_sha256=before, minimum=minimum, rows=sorted(rows,key=lambda r:r['id']),
@@ -55,7 +72,7 @@ def inventory(corpus, root, cases, minimum=20):
 
 def verify(snapshot, corpus, root):
     fields = ('id','group','scene','subject','intent','question','reviewer','path')
-    cases = [{k:r[k] for k in fields} for r in snapshot['rows']]
+    cases = [{k:r[k] for k in fields + (('mask','prompt') if 'mask' in r else ())} for r in snapshot['rows']]
     if inventory(corpus, root, cases, snapshot['minimum']) != snapshot:
         raise ValueError('External evaluation snapshot changed')
     return snapshot

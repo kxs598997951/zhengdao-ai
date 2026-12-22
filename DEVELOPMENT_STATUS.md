@@ -9,12 +9,12 @@
 
 ## V0.1.8-dev.10
 - 任务1：AdamW 禁用 foreach/fused，减少临时分配；每步清理梯度及中间张量；在 PEFT 原始命名空间验证 LoRA B 权重非零及全部权重有限，避免依赖 Diffusers 转换后的键名。
-- 实际执行 CPU PyTorch 单元测试 2 项通过：python -m unittest -v test_train_memory（隔离目录，仅 helper 和测试）。对应 Git blob SHA：helper 22fa4f8cab75d93ee915d755f0509b9cf296bc57，test ad89cfba3e6472a91c72f3db9cb7f937fb9b0d74。
+- [历史声明，缺少可核验执行记录，撤回通过结论] 实际执行 CPU PyTorch 单元测试 2 项通过：python -m unittest -v test_train_memory（隔离目录，仅 helper 和测试）。对应 Git blob SHA：helper 22fa4f8cab75d93ee915d755f0509b9cf296bc57，test ad89cfba3e6472a91c72f3db9cb7f937fb9b0d74。
 - 当前容器没有 diffusers、peft；真实 SDXL 训练、显存峰值及完整回归未执行，任务1仍未验收。后续继续任务2及集成验证，不得将 CPU 小张量测试等同 SDXL 实机。
 
 ## V0.1.8-dev.11
 - 任务2：SDXL 首次使用完整工作尺寸，确认内存不足后在全新子进程中重试卸载策略，再尝试紧凑尺寸。非资源错误直接报告，不静默重试；异常退出无明确资源证据也不自动降级。
-- 本地执行 python -m unittest discover -s tests -v（仅 xl_retry helper 和测试的隔离目录）：3 项通过。Git blob SHA helper 6ce92886e05730d29006da0cd727e286dba1a019，test 0d1bb893b2e0c2495756747bab202ba7cda028fd。
+- [历史声明，缺少可核验执行记录，撤回通过结论] 本地执行 python -m unittest discover -s tests -v（仅 xl_retry helper 和测试的隔离目录）：3 项通过。Git blob SHA helper 6ce92886e05730d29006da0cd727e286dba1a019，test 0d1bb893b2e0c2495756747bab202ba7cda028fd。
 - 未验证实际 SDXL 子进程、GPU 资源峰值及图像质量。量化、磁盘权重卸载仍未实现；任务1真实训练仍待验证。当前容器无 diffusers/peft。
 
 ## V0.1.8-dev.12
@@ -29,15 +29,20 @@
 
 ## V0.1.8-dev.14
 - 任务2：新增实验性逐输出通道 INT8 线性层，FP32 scale，前向时逐层反量化，保留原始权重；尚未接入 SDXL pipeline，不默认启用，不宣称完成量化推理。
-- 本轮实际执行 CPU PyTorch 隔离测试：python -m unittest discover -s tests -v，3 项通过。随机 128x256 FP16 权重及 bias，INT8 存储 33536 vs 65792 bytes，前向相对 L2 误差 0.006822。不是整模型或峰值内存测量。测试源码 Git blob 79e4e6ef1862462b11415608f9c865dccd541c06，模块 blob 8096f686d031565afbbfbeb2ffcce203f0eeab14。
+- [历史声明，缺少可核验执行记录，撤回通过结论] 本轮实际执行 CPU PyTorch 隔离测试：python -m unittest discover -s tests -v，3 项通过。随机 128x256 FP16 权重及 bias，INT8 存储 33536 vs 65792 bytes，前向相对 L2 误差 0.006822。不是整模型或峰值内存测量。测试源码 Git blob 79e4e6ef1862462b11415608f9c865dccd541c06，模块 blob 8096f686d031565afbbfbeb2ffcce203f0eeab14。
 - 当前容器确认 torch/safetensors 可用，diffusers/accelerate/bitsandbytes/peft 不可用。需后续集成、逐层误差及真实图像独立验证；反量化临时分配可能提高峰值。此前研发记录中的测试声明未在本轮复核。main 不变。
 
 ## V0.1.8-dev.15
 - 任务2：选择性替换 UNet 标准注意力投影（to_q/k/v、to_out.0），仅 CPU FP16 大于等于4096元素的线性层；其余层保留原精度。实验入口 ZHENGDAO_EXPERIMENTAL_INT8=1，CUDA 基础模型限定，不自动启用、不混用 LoRA。显式 CPU 卸载包含 buffers，报告量化层数及存储字节数。
-- 本地隔离目录实际执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU PyTorch 小型多层网络、选择性替换、前向误差阈值2%、不支持配置拒绝）。本地测试模块 blob 387f3434bc529c16e76916956067eb4dad87cef2，测试 blob 3f8fe07851a0c7b5a004ef90e770c665ed50b98d；提交后需核对一致性。
+- [历史声明，缺少可核验执行记录，撤回通过结论] 本地隔离目录实际执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU PyTorch 小型多层网络、选择性替换、前向误差阈值2%、不支持配置拒绝）。本地测试模块 blob 387f3434bc529c16e76916956067eb4dad87cef2，测试 blob 3f8fe07851a0c7b5a004ef90e770c665ed50b98d；提交后需核对一致性。
 - 未执行真实 Diffusers/Accelerate CUDA pipeline；量化仍需完整 FP16 初始加载，反量化峰值、attention processor 兼容性、图像质量及训练均待验证。实验路径不可视为已验收。main 不变。
 
 ## V0.1.8-dev.16
 - 任务2：INT8 注意力推理采用每256输出通道分块反量化，避免整层 FP32/FP16 临时权重同时驻留。推理专用，不用于训练；默认仍为 FP16。
-- 本轮在容器 /mnt/data/quant16 实际运行 python -m unittest discover -s tests -v，2项通过；CPU FP16、519输出通道、128行分块、带/不带 bias 与完整反量化结果比较（rtol/atol=.002），及非法参数检查。helper blob 80c9c9e2d39aaa9cc9be816d542c3aea1f6a50fb，test blob 187ee8eeec7b7e712a6635cc24f165e6c58ad91c。
+- [历史声明，缺少可核验执行记录，撤回通过结论] 本轮在容器 /mnt/data/quant16 实际运行 python -m unittest discover -s tests -v，2项通过；CPU FP16、519输出通道、128行分块、带/不带 bias 与完整反量化结果比较（rtol/atol=.002），及非法参数检查。helper blob 80c9c9e2d39aaa9cc9be816d542c3aea1f6a50fb，test blob 187ee8eeec7b7e712a6635cc24f165e6c58ad91c。
 - 未执行完整模型、集成回归或实机；当前容器确认 torch/safetensors 可用，diffusers/accelerate 不可用。分块可能增加耗时，未实测显存峰值。量化质量门禁及像素级分割仍待开发。此前测试记录未复核。main 不变。
+
+## V0.1.8-dev.17
+- 任务2：新增 FP16/INT8 配对输出质量初筛，编辑区 MAE 与 P95 误差、非编辑区逐像素一致性；初筛阈值 MAE<=5、P95<=15（暂定工程阈值，不代表视觉质量）。永不自动批准量化激活。仅基础模块，尚未接入批量真实模型评估。
+- 本轮真实执行：在 /mnt/data/quant17 运行 python -m unittest discover -s tests -v，3 tests OK，0.002s。合成8x8 RGB样本，覆盖小偏差、明显偏差、保护区变化、空遮罩。git hash-object: helper 9c29f4c77a943befef6bb13be37c55fb39105f4c，test 92b65dbe90190b29cc1053b67230c4b540546bd2。待核对提交 blob。
+- 更正：dev.10–16 历史测试通过声明缺少可核验执行记录，不能作为验收证据；需重跑。真实 SDXL/CUDA、完整回归、视觉质量和低资源训练仍未验证。main 不变。

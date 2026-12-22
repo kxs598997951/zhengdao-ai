@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .core import bounds, load_image, load_mask
+from .core import bounds, load_image_file, load_mask
 from .hardware import release
 from .adaptive_training import generation_footprint, run_adaptive
 from .quality import protected_equal
@@ -21,8 +21,8 @@ def read_pair(folder, side):
     import torch
     record = json.loads((folder/"edit.json").read_text(encoding="utf-8"))
     prompt = record["attempts"][record["selected"]]["prompt"]
-    source = load_image((folder/"source.png").read_bytes()).rgb
-    target = load_image((folder/"target.png").read_bytes()).rgb
+    source = load_image_file(folder/"source.png").rgb
+    target = load_image_file(folder/"target.png").rgb
     mask = load_mask((folder/"mask.png").read_bytes(), source.shape[1::-1])
     if not mask.any() or mask.all() or not protected_equal(source, target, mask):
         raise ValueError("样本遮罩或受保护区域不一致：" + folder.name)
@@ -117,7 +117,7 @@ def train(args):
 
 def train_attempt(args, plan):
     import torch
-    from diffusers import DDPMScheduler, StableDiffusionXLInpaintPipeline
+    from diffusers import DDPMScheduler, StableDiffusionXLInpaintPipeline, UNet2DConditionModel
     if args.output.exists():
         raise ValueError("输出目录已存在，请指定新目录。")
     if args.corpus is not None:
@@ -146,7 +146,7 @@ def train_attempt(args, plan):
         samples = LatentCache(Path(cache_dir)/"cache")
         pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
             str(args.models/"sdxl"), variant="fp16", torch_dtype=plan.dtype(),
-            local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True)
+            local_files_only=True, use_safetensors=True, low_cpu_mem_usage=True, unet=None)
         scheduler = DDPMScheduler.from_config(pipe.scheduler.config)
         preparation = torch.device(plan.preparation_device)
         pipe.text_encoder.to(preparation).eval()
@@ -157,9 +157,13 @@ def train_attempt(args, plan):
             seed_step(args.seed, -i)
             samples.append(condition(pipe, read_pair(folder, args.side), preparation))
             print(f"precompute {i}/{count}", flush=True)
-        unet = pipe.unet
         del pipe
         release()
+        # Do not keep the 5 GiB UNet resident during text/VAE preprocessing.
+        unet = UNet2DConditionModel.from_pretrained(
+            str(args.models/"sdxl"/"unet"), variant="fp16",
+            torch_dtype=plan.dtype(), local_files_only=True,
+            use_safetensors=True, low_cpu_mem_usage=True)
         device = torch.device(plan.device)
         stage = Path(stage_dir)/"candidate"
         torch.manual_seed(args.seed)

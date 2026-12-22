@@ -53,7 +53,11 @@ def vision_footprint(base):
 def generation_footprint(base):
     base = Path(base)
     files = list(base.rglob('*.fp16.safetensors'))
-    return Footprint(weight_gib(base.joinpath('unet').glob('*.fp16.safetensors')), weight_gib(files))
+    resident = weight_gib(base.joinpath('unet').glob('*.fp16.safetensors'))
+    preparation = weight_gib(p for p in files if 'unet' not in p.relative_to(base).parts)
+    # VAE preparation uses FP32; allow its extra copy. UNet is loaded only afterwards.
+    vae = weight_gib(base.joinpath('vae').glob('*.fp16.safetensors'))
+    return Footprint(resident, max(resident, preparation + vae))
 
 
 def plans(hw, footprint, cuda_bf16=True):

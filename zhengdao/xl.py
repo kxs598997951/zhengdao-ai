@@ -41,6 +41,18 @@ class XL:
         self.policies = []
 
     def generate(self, rgb, mask, prompt, negative, seed):
+        from .isolated import run_stage
+        self.policies = []
+        report, result = run_stage("zhengdao.xl_worker", {
+            "path": str(self.path.resolve()), "adapter": str(Path(self.adapter).resolve()) if self.adapter else None,
+            "prompt": prompt, "negative": negative, "seed": seed
+        }, {"rgb": rgb, "mask": mask})
+        self.policies = report["policies"]
+        if result is None or result.shape != rgb.shape or result.dtype != np.uint8:
+            raise ValueError("模型子进程返回了无效图像。")
+        return result
+
+    def _generate_local(self, rgb, mask, prompt, negative, seed):
         image, matte, crop = model_inputs(rgb, mask)
         self.policies = []
 

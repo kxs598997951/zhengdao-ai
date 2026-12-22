@@ -134,6 +134,8 @@ def train_attempt(args, rows, plan):
                     quantization=getattr(plan,"quantization",None))
     checkpoint = Checkpoint(checkpoint_path(args.output), identity, updates(args.steps,args.accumulation))
     model, processor, device = runtime(args.base, args.parent, True, plan=plan)
+    from .vision_weights import verify_live_adapter
+    inherited = verify_live_adapter(args.parent, model) if args.parent else None
     batches = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["train"]]
     from .vision_eval import compare, measure
     holdout = [lambda row=row: assistant_batch(processor, row, args.max_tokens) for row in rows["holdout"]]
@@ -151,12 +153,17 @@ def train_attempt(args, rows, plan):
     with tempfile.TemporaryDirectory(dir=args.output.parent, prefix=".vision-stage-") as tmp:
         stage = Path(tmp) / "candidate"
         model.save_pretrained(str(stage), safe_serialization=True)
+        serialized = verify_live_adapter(stage, model)
         meta = {"status": "candidate_unverified", "kind": "qwen3-vl-lora", "base": str(args.base.resolve()),
                 "parent": str(args.parent.resolve()) if args.parent else None,
                 "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
                 "steps": args.steps, "seed": args.seed, "max_tokens": args.max_tokens, "losses": losses,
                 "train": len(rows["train"]), "holdout": len(rows["holdout"])}
         meta["validation"] = validation
+        meta["serialized_weights"] = serialized
+        meta["inherited_weights"] = inherited
+        meta["optimizer_steps"] = len(losses)
+        meta["accumulation"] = args.accumulation
         meta["parameter_evidence"] = evidence
         meta["replay_snapshot"] = history
         meta["checkpoint_identity"] = checkpoint.identity

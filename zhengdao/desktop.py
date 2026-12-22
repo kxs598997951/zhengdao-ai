@@ -1,0 +1,177 @@
+"""Experimental native local editor. No browser or HTTP image transport."""
+import argparse
+import threading
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+import numpy as np
+from PIL import Image, ImageTk, ImageDraw
+
+from . import __version__
+from .core import load_image_file, Frame
+from .quality import thumbnail
+from .service import Studio
+
+
+class Desktop:
+    def __init__(self, root, studio):
+        self.root, self.studio = root, studio
+        self.path = self.result = self.ticket = None
+        self.mask = self.preview = self.photo = None
+        self.busy = False
+        self.last = None
+        root.title("正道的光 AI "+__version__+" | 桌面实验版")
+        root.geometry("1100x820")
+        bar=ttk.Frame(root); bar.pack(fill="x",padx=10,pady=8)
+        self.buttons=[]
+        for label, fn in [("打开原图",self.open),("清除选区",self.clear),
+                          ("高质量编辑",self.edit),("保存结果",self.save),
+                          ("认可并保存学习样本",self.accept)]:
+            b=ttk.Button(bar,text=label,command=fn); b.pack(side="left",padx=4); self.buttons.append(b)
+        self.brush=tk.IntVar(value=18)
+        ttk.Label(bar,text="画笔").pack(side="left")
+        ttk.Scale(bar,from_=3,to=80,variable=self.brush).pack(side="left")
+        self.prompt=tk.Text(root,height=3); self.prompt.pack(fill="x",padx=10)
+        self.prompt.insert("1.0","请输入中文修图需求，并用画笔标记目标区域")
+        self.canvas=tk.Canvas(root,bg="#252525",highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True,padx=10,pady=8)
+        self.canvas.bind("<Button-1>",self.paint)
+        self.canvas.bind("<B1-Motion>",self.paint)
+        self.canvas.bind("<ButtonRelease-1>",lambda e:setattr(self,"last",None))
+        self.status=tk.StringVar(value="打开原图开始；本版仍需手动标记。")
+        ttk.Label(root,textvariable=self.status,wraplength=1000).pack(fill="x",padx=10,pady=8)
+        root.protocol("WM_DELETE_WINDOW",self.close)
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo("任务运行中","请等待模型进程退出后关闭。")
+            return
+        self.studio.personal.forget()
+        self.root.destroy()
+
+    def task(self, work, done):
+        if self.busy: return
+        self.busy=True
+        for b in self.buttons: b.state(["disabled"])
+        def worker():
+            try:
+                value=work()
+                self.root.after(0,lambda:self.finish(done,value,None))
+            except Exception as exc:
+                msg=str(exc)
+                self.root.after(0,lambda:self.finish(done,None,msg))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def finish(self,done,value,error):
+        self.busy=False
+        for b in self.buttons: b.state(["!disabled"])
+        if error:
+            self.status.set("未完成："+error)
+            messagebox.showerror("任务未完成",error)
+        else:
+            done(value)
+
+    def open(self):
+        path=filedialog.askopenfilename(filetypes=[("照片","*.jpg *.jpeg *.png *.tif *.tiff *.webp")])
+        if not path:return
+        self.status.set("读取原图并建立预览……")
+        def work():
+            frame=load_image_file(path)
+            return Image.fromarray(thumbnail(frame.rgb,900)).copy(),frame.rgb.shape[:2]
+        def done(value):
+            self.studio.personal.forget()
+            self.path=path; self.result=self.ticket=None
+            self.preview,self.shape=value
+            self.mask=Image.new("L",self.preview.size)
+            self.last=None
+            self.draw()
+            self.status.set(f"原图 {self.shape[1]}×{self.shape[0]}；画笔标记后输入中文指令。")
+        self.task(work,done)
+
+    def draw(self):
+        if self.preview is None:return
+        overlay=Image.new("RGB",self.preview.size,(230,50,50))
+        alpha=self.mask.point(lambda x:x//2)
+        shown=Image.composite(overlay,self.preview,alpha)
+        self.photo=ImageTk.PhotoImage(shown)
+        self.canvas.delete("all")
+        self.canvas.create_image(0,0,image=self.photo,anchor="nw")
+
+    def paint(self,event):
+        if self.busy or self.mask is None or self.result is not None:return
+        x,y=event.x,event.y
+        if not (0<=x<self.mask.width and 0<=y<self.mask.height):
+            self.last=None;return
+        r=max(1,int(self.brush.get())//2)
+        draw=ImageDraw.Draw(self.mask)
+        if self.last:draw.line([self.last,(x,y)],fill=255,width=2*r)
+        draw.ellipse((x-r,y-r,x+r,y+r),fill=255)
+        self.last=(x,y);self.draw()
+
+    def clear(self):
+        if self.path is None:return
+        if self.result is not None:
+            self.status.set("请重新打开原图以开始新任务。");return
+        self.mask=Image.new("L",self.preview.size);self.draw()
+
+    def edit(self):
+        if not self.path or self.result is not None or not self.mask.getbbox():
+            messagebox.showinfo("编辑","请打开原图并标记目标区域。");return
+        instruction=self.prompt.get("1.0","end").strip()
+        path,mask=self.path,self.mask.copy()
+        self.status.set("正在理解照片、生成及复核；详细资源信息见控制台。")
+        def work():
+            self.studio.personal.forget()
+            if not self.studio.editor:raise ValueError("高质量模型未启用或不完整。")
+            frame=load_image_file(path)
+            if frame.rgb.shape[:2]!=self.shape:raise ValueError("原图尺寸已变化，请重新打开。")
+            area=np.asarray(mask.resize(frame.rgb.shape[1::-1],Image.Resampling.NEAREST))>0
+            outcome=self.studio.editor.run(frame,instruction,area,feather=2)
+            ticket=self.studio.personal.remember(outcome)
+            return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
+        def done(value):
+            self.ticket,self.preview,report=value
+            self.result=True;self.mask=Image.new("L",self.preview.size);self.draw()
+            self.status.set("生成完成；"+("模型复核通过" if report["passed"] else "模型复核未通过，请人工检查"))
+        self.task(work,done)
+
+    def save(self):
+        if not self.ticket:return
+        path=filedialog.asksaveasfilename(defaultextension=".jpg",filetypes=[("JPEG","*.jpg"),("PNG","*.png")])
+        if not path:return
+        ticket=self.ticket
+        def work():
+            item=self.studio.personal.get(ticket)
+            suffix=Path(path).suffix.lower()
+            if suffix not in (".jpg",".jpeg",".png"):raise ValueError("仅支持 JPG 或 PNG。")
+            with open(path,"xb") as out:
+                im=Image.fromarray(item.result.rgb)
+                if suffix==".png":im.save(out,format="PNG",icc_profile=item.result.icc)
+                else:im.save(out,format="JPEG",quality=100,subsampling=0,icc_profile=item.result.icc)
+            return path
+        self.task(work,lambda p:self.status.set("已保存："+p))
+
+    def accept(self):
+        if not self.ticket:return
+        if not messagebox.askyesno("学习样本","确认将原图、结果、遮罩及报告保存到本地学习样本库？请先导出结果。"):return
+        ticket=self.ticket
+        def done(_):
+            self.ticket=None;self.status.set("学习样本已保存；尚未执行训练。")
+        self.task(lambda:self.studio.personal.accept(ticket),done)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--models",type=Path,default=Path(__file__).resolve().parent.parent/"models")
+    parser.add_argument("--personal-dir",type=Path,default=Path.home()/".zhengdao-ai")
+    args=parser.parse_args()
+    from .model_registry import Registry
+    adapter=Registry(args.personal_dir/"generation_registry.json",args.models/"sdxl").current()
+    root=tk.Tk()
+    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base"))
+    root.mainloop()
+
+
+if __name__=="__main__":
+    main()

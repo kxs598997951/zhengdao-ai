@@ -275,6 +275,7 @@ def main(argv=None):
     parser.add_argument("--offline",action="store_true",help="仅验证本地资源，不联网")
     parser.add_argument("--prepare-only",action="store_true",help="准备环境和资产后退出（诊断/测试）")
     parser.add_argument("--training-assets",action="store_true",help="额外下载 4B 原始视觉训练权重（约 8.89 GB，非编辑必需）")
+    parser.add_argument("--desktop",action="store_true",help="启动原生桌面实验版（无需浏览器）")
     args,serve_args=parser.parse_known_args(argv)
     print(f"正道的光 AI V{__version__}",flush=True)
     TOOLS.mkdir(exist_ok=True)
@@ -300,7 +301,10 @@ def main(argv=None):
         return
     env=os.environ.copy()
     env.update(HF_HUB_DISABLE_TELEMETRY="1",HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
-    run([PY,"-m","zhengdao.app","serve","--open",*serve_args],env=env)
+    if args.desktop:
+        run([PY,"-m","zhengdao.desktop",*serve_args],env=env)
+    else:
+        run([PY,"-m","zhengdao.app","serve","--open",*serve_args],env=env)
 
 class Tee:
     def __init__(self,stream,log):

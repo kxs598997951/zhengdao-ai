@@ -26,7 +26,12 @@ class Frame:
 
 
 def load_image(raw: bytes) -> Frame:
-    with Image.open(io.BytesIO(raw)) as image:
+    return load_image_file(io.BytesIO(raw))
+
+
+def load_image_file(source) -> Frame:
+    """Read a local path or file object directly, without base64 or a compressed byte copy."""
+    with Image.open(source) as image:
         check_size(*image.size)
         if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"} or getattr(image, "n_frames", 1) != 1:
             raise ValueError("仅支持单帧 JPEG、PNG、WebP、TIFF。")
@@ -46,7 +51,7 @@ def load_image(raw: bytes) -> Frame:
             raise ValueError("CMYK 原图缺少色彩配置，请先转为 RGB。")
         elif image.mode in {"L","LA"}:
             icc = None
-        return Frame(np.asarray(image.convert("RGB")).copy(), icc)
+        return Frame(np.array(image if image.mode == "RGB" else image.convert("RGB"), copy=True), icc)
 
 
 def png(rgb, icc=None):

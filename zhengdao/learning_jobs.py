@@ -30,8 +30,9 @@ class Jobs:
         epochs = req.get('epochs',1)
         if type(epochs) is not int or not 1<=epochs<=100:
             raise ValueError('训练轮次无效')
+        from .learning_audit_config import configure
+        audit = configure(req)
         folder = self.root/name
-        folder.mkdir(parents=True,exist_ok=False)
         options = dict(epochs=epochs)
         previous = req.get('previous')
         if previous:
@@ -42,6 +43,8 @@ class Jobs:
                 raise ValueError('历史训练尚未成功')
             options.update(previous=str(old/'corpus'),vision_parent=str(old/'output'/'vision'),generation_parent=str(old/'output'/'generation'))
         config = dict(database=str(Path(database).resolve()),corpus=str(folder/'corpus'),models=str(self.models),vision_base=str(base.resolve()),output=str(folder/'output'),**options)
+        config['audit_config'] = audit
+        folder.mkdir(parents=True,exist_ok=False)
         (folder/'request.json').write_text(json.dumps(config,ensure_ascii=False),encoding='utf-8')
         with (folder/'train.log').open('wb') as log:
             self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT)
@@ -98,12 +101,14 @@ def main(folder):
     from .model_registry import atomic_json
     with lease(Path(config['models'])/'.learning-resource.lock'):
         atomic_json(folder.parent/'active.json',dict(name=folder.name))
+        from .learning_audit_config import build
+        auditor = build(config.pop('audit_config',None))
         if Path(config['corpus']).exists():
             options = {k:config[k] for k in ('epochs','vision_parent','generation_parent') if k in config}
             result = run(config['corpus'],config['models'],config['vision_base'],config['output'],
                          resume=(Path(config['output'])/'job.json').is_file(),**options)
         else:
-            result = prepare_and_run(**config)
+            result = prepare_and_run(**config,auditor=auditor)
         atomic_json(folder/'result.json',result)
 
 

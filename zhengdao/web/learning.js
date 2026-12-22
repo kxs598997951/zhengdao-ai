@@ -22,6 +22,7 @@
     models(); status('去重后素材 '+state.photos+' 张；'+(state.annotation_available?'本地标注可用':'本地标注模型未配置'));
   }
   const request=()=>({batch:Number(el('learnBatch').value),model_id:el('learnModel').value});
+  const fieldNames={primary:'主要题材',tags:'其他标签',visible_content:'可见内容',spatial_relations:'空间关系',materials:'材质纹理',lighting:'光影',occlusion:'遮挡',uncertainty:'不确定内容'};
   function clear(){ rows=[];el('learnItems').replaceChildren(); }
   async function list() {
     const data=await api('list',{...request(),offset,limit:24});
@@ -33,7 +34,7 @@
       for (const [key,value] of Object.entries(item.answer)) {
         const label=document.createElement('label'), check=document.createElement('input'), input=document.createElement('textarea');
         check.type='checkbox';input.value=value;
-        label.append(check,document.createTextNode(key+(item.fields.includes(key)?'（已审核）':'')),input);
+        label.append(check,document.createTextNode((fieldNames[key]||key)+(item.fields.includes(key)?'（已审核）':'')),input);
         card.append(label);fields.push({key,check,input});
       }
       rows.push({item,fields});el('learnItems').append(card);
@@ -60,7 +61,7 @@
     el('jobStart').disabled=j.status==='running';
   }
   bind('jobHardware',async()=>{const r=await api('hardware');status(r.name+' · RAM '+r.free_ram+'/'+r.total_ram+' GiB'+(r.free_vram==null?'':' · VRAM '+r.free_vram+'/'+r.total_vram+' GiB'))});
-  bind('jobStart',async()=>{await api('train',{name:el('jobName').value,vision_base:el('jobBase').value,epochs:Number(el('jobEpochs').value),previous:el('jobParent').value});await pollJob()});
+  bind('jobStart',async()=>{await api('train',{name:el('jobName').value,vision_base:el('jobBase').value,epochs:Number(el('jobEpochs').value),previous:el('jobParent').value,auto_audit:el('auditEnabled').checked,...Object.fromEntries(['teacher','reviewer'].flatMap(r=>['binary','model','mmproj'].map(k=>[r+'_'+k,el('audit_'+r+'_'+k).value])))});await pollJob()});
   bind('jobResume',async()=>{await api('resume',{name:el('jobParent').value});await pollJob()});
   const versionRequest=()=>({name:el('jobParent').value,kind:el('versionKind').value,report:el('versionReport').value,version:el('versionName').value,reviewer:el('versionReviewer').value,notes:el('versionNotes').value});
   function showVersion(data){el('versionDetails').textContent=JSON.stringify(data,null,2)}

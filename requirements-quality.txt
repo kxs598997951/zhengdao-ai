@@ -1,3 +1,0 @@
--r requirements-full.txt
-psutil>=6,<8
-peft==0.18.1

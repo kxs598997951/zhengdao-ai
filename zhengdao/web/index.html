@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>正道的光 AI V__ZHENGDAO_VERSION__</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><span class="tag">V__ZHENGDAO_VERSION__ · 研发测试版 · 本地工作台</span><h1>正道的光 AI</h1><p>只改你选中的地方。原尺寸 PNG 保存未编辑区域的像素。</p></header>
+<header><span class="tag">V__ZHENGDAO_VERSION__ · 研发测试版 · 本地工作台</span><h1>正道的光 AI</h1><p>按指令自动定位，或手动指定编辑区域。原尺寸 PNG 保存未编辑区域的像素。</p></header>
 <main>
 <aside>
 <section><h2>1. 打开照片</h2><label>选择原图<input id="source" type="file" accept=".jpg,.jpeg,.png,.webp,.tiff,.tif"></label><small id="size">等待照片</small></section>
-<section><h2>2. 选择编辑区域</h2><div class="tools"><button type="button" id="brush" class="active">画笔</button><button type="button" id="erase">擦除</button><button type="button" id="box">框选主体</button><button type="button" id="sample">取样点</button><button type="button" id="place">落点</button><button type="button" id="back">撤销遮罩</button><button type="button" id="clear">清空</button></div>
+<section><h2>2. 辅助选区（可选）</h2><div class="tools"><button type="button" id="brush" class="active">画笔</button><button type="button" id="erase">擦除</button><button type="button" id="box">框选主体</button><button type="button" id="sample">取样点</button><button type="button" id="place">落点</button><button type="button" id="back">撤销遮罩</button><button type="button" id="clear">清空</button></div>
 <label>画笔大小 <output id="radiusValue">24</output><input type="range" id="radius" min="2" max="160" value="24"></label><small id="tip">红色是允许编辑的区域；仿制图章需要取样点、落点和遮罩。</small></section>
 <section><h2>3. 生成与导出</h2><label>编辑方式<select id="mode"><option value="remove">快速修补（OpenCV，非生成式）</option><option value="lama">智能物体消除（LaMa）</option><option value="clone">仿制图章</option><option value="fill">生成式填充</option><option value="outpaint">生成式扩图</option><option value="extend-edge">扩图占位（边缘延展，非生成式）</option></select></label>
 <div class="padding" id="padding" hidden><label>左<input id="l" type="number" value="0" min="0" max="4096"></label><label>上<input id="t" type="number" value="0" min="0" max="4096"></label><label>右<input id="r" type="number" value="256" min="0" max="4096"></label><label>下<input id="b" type="number" value="0" min="0" max="4096"></label></div>
@@ -18,7 +18,7 @@
 <div class="quality">
 <h2>高质量 · 看图、生成与复核</h2>
 <small id="qualityStatus">正在检查本机模型…</small>
-<small>涂选目标及其投影，写明去物或填充需求。扩图请先选择「生成式扩图」并设置边距。此按钮按指令选择去物或填充。</small>
+<small>直接输入中文编辑需求，无需画笔；已有选区时仅编辑指定范围。自动定位不可靠时可辅助标记。扩图请选择「生成式扩图」并设置边距。</small>
 <label class="tick"><input id="personal" type="checkbox"> 参考个人照片的光影和色彩</label>
 <button type="button" id="agent" class="primary" disabled>高质量 AI 编辑</button>
 <small id="review" aria-live="polite"></small>

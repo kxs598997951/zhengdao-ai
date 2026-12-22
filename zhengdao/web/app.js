@@ -76,7 +76,7 @@ $('source').onchange=()=>work('正在读取原图…',async()=>{
  forgetResult(); undo=[];pick=null;place=null;
  overlay.width=mask.width=$('preview').naturalWidth;overlay.height=mask.height=$('preview').naturalHeight;
  $('placeholder').hidden=true;$('size').textContent=width+' × '+height+' px';
- show(false);draw();state('已载入原图。用画笔涂目标，或用「框选主体」生成遮罩。');
+ show(false);draw();state('已载入原图。输入指令即可使用高质量 AI 自动定位；画笔或框选可辅助。');
 });
 const pos=e=>{const q=overlay.getBoundingClientRect();return {x:Math.max(0,Math.min(mask.width-.01,(e.clientX-q.left)*mask.width/q.width)),y:Math.max(0,Math.min(mask.height-.01,(e.clientY-q.top)*mask.height/q.height))};};
 const raw=p=>[Math.floor(p.x*width/mask.width),Math.floor(p.y*height/mask.height)];
@@ -161,12 +161,11 @@ $('references').onchange=()=>work('正在建立本机参考库…',async()=>{
 });
 $('agent').onclick=()=>work('正在本机看图、生成并复核，最多生成两次。请保持页面打开。',async()=>{
  const expand=$('mode').value==='outpaint', fmt=$('fmt').value;
- if(!expand&&!hasMask())throw Error('先涂出目标及其投影。扩图请选择生成式扩图。');
  if(!$('prompt').value.trim())throw Error('请输入中文修图指令。');
  forgetResult();show(false);
  const r=await request('/api/quality',{image:source,prompt:$('prompt').value,personal:$('personal').checked,
   feather:Number($('feather').value),match:$('match').checked,
-  ...(expand?{padding:['l','t','r','b'].map(id=>Number($(id).value))}:{mask:await blob64(await maskBlob()),preview_mask:true})});
+  ...(expand?{padding:['l','t','r','b'].map(id=>Number($(id).value))}:hasMask()?{mask:await blob64(await maskBlob()),preview_mask:true}:{auto_locate:true})});
  const data=await r.json(), rep=data.report;
  const image=await request('/api/render',{ticket:data.ticket,format:fmt});
  await displayResult(image,'SDXL',fmt);

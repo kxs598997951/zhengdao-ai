@@ -394,3 +394,7 @@
 ## V0.1.8-dev.100
 - zd100_reg 恢复test_download_queue.py、test_model_switch.py及三个模型锁定清单，五个Git blob与dev99完全一致；下载队列首次10项中2项因清单未恢复而报错，补齐后10项通过（0.530秒），模型切换3项通过（0.033秒）。原98/99历史测试文件已纳入回归，97个完整通过，training缺依赖跳过。旧test_pipeline.py未执行，含旧浏览器HTTP桥接、CLI、真实LaMa等测试，不宣称通过。
 - 从旧pipeline提取直接core验证，新增test_native_core_pipeline.py，6项通过（5.361秒），真实6048×4032处理、仿制、分割、扩图、像素保护及原尺寸导出；扩图引擎为模拟。Xvfb最终实际239项（238通过、1跳过、0失败，28.834秒），未见两类警告。正式desktop.main真实服务启动链及真实模型仍未验证，阶段10未关闭。未修改生产逻辑，新增测试和版本记录。
+
+## V0.1.8-dev.101
+- zd101_reg 恢复原版service.py，Git blob 16442acb1b4b8276917a3bd0a75feeb830161d2a。新增独立原生入口测试（PYTHONPATH=. xvfb-run -a python tests/check_native_startup.py），实际1项通过（0.498秒）：真实desktop.main、Tk、Studio、模型选择、学习中心和任务管理，无模型资产，local_engines为测试替身；不验证模型加载或Windows/Mac启动脚本。
+- 单独执行test_training.py，1项因diffusers/peft缺失跳过；pip dry-run无法找到锁定版本。旧测试仍使用fit旧返回值，尚未修订或实测。旧浏览器桥接不列入现行原生客户端验收范围，未删除历史代码。未重新执行全量回归，不改变生产逻辑；阶段10完整验收仍未完成。

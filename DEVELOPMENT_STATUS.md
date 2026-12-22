@@ -383,3 +383,6 @@
 ## V0.1.8-dev.97
 - zd97_reg 恢复当前原版quality.py、personal.py、hardware.py、xl.py及test_quality.py，5个文件逐一核对Git blob一致。真实图像处理、SQLite及样本保存、模拟视觉和生成模型。独立7项通过（0.435秒）。
 - 全恢复范围使用Xvfb执行196项（195通过、1跳过、0失败，14.641秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。93/99个常规测试文件，92个完整通过，test_training依赖缺失跳过；剩6个未恢复：bootstrap、download_queue、download_sources、environment_reuse、model_switch、pipeline。正式启动链及真实模型未验证。仅版本和验证记录更新，生产逻辑未修改，阶段10未关闭。
+
+## V0.1.8-dev.98
+- zd98_reg 恢复当前prepare-full.py（Git blob 07cdd01799721f75bd545e6b73f6b23a651759d1）及原版test_bootstrap.py。首轮8项中6通过、2错误：旧测试未模拟新增硬件探测子进程且断言旧参数。修正夹具，保留真实choose及CPU不准备SDXL、显式训练资产参数断言。全恢复范围实际204项（203通过、1跳过、0失败，17.965秒），无两类警告。真实本地HTTP下载、断点及SHA校验，硬件与安装模拟。94/99测试文件，93个完整通过，test_training仍跳过；剩5个download_queue、download_sources、environment_reuse、model_switch、pipeline。正式启动链和真实模型未验证，阶段10未关闭。生产逻辑未改。

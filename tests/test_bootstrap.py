@@ -1,5 +1,6 @@
 """Test provisioning without downloading models, using small local HTTP fixtures."""
 import hashlib
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 from pathlib import Path
@@ -93,17 +94,17 @@ class ProvisionTests(unittest.TestCase):
         with patch.object(bootstrap,"nvidia_present",return_value=False),patch.object(bootstrap.platform,"system",return_value="Darwin"),patch.object(bootstrap.platform,"machine",return_value="arm64"):
             self.assertEqual(bootstrap.backend(),"mps")
     def test_default_prepares_inference_only(self):
-        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies") as deps,patch.object(bootstrap,"assets_module") as asset:
+        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies") as deps,patch.object(bootstrap,"assets_module") as asset,patch.object(bootstrap.subprocess,"check_output",return_value=json.dumps({"device":"cpu","total_ram":16,"free_ram":10})):
             bootstrap.main(["--prepare-only","--offline"])
             deps.assert_called_once_with("cpu",True)
-            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=False,offline=True)
+            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=False,training=False,offline=True,profile={"vision":"qwen4","sdxl":False,"hardware":{"device":"cpu","total_ram":16,"free_ram":10},"verified":False})
             with bootstrap.startup_lock(self.root/".bootstrap/startup.lock"):
                 pass
 
     def test_explicit_training_assets_requests_new_training_manifest(self):
-        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies"),patch.object(bootstrap,"assets_module") as asset:
+        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies"),patch.object(bootstrap,"assets_module") as asset,patch.object(bootstrap.subprocess,"check_output",return_value=json.dumps({"device":"cpu","total_ram":16,"free_ram":10})):
             bootstrap.main(["--prepare-only","--offline","--training-assets"])
-            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=True,offline=True)
+            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=False,training=True,offline=True,profile={"vision":"qwen4","sdxl":False,"hardware":{"device":"cpu","total_ram":16,"free_ram":10},"verified":False})
 
 if __name__=="__main__":
     unittest.main()

@@ -31,3 +31,8 @@
 - 任务2：新增实验性逐输出通道 INT8 线性层，FP32 scale，前向时逐层反量化，保留原始权重；尚未接入 SDXL pipeline，不默认启用，不宣称完成量化推理。
 - 本轮实际执行 CPU PyTorch 隔离测试：python -m unittest discover -s tests -v，3 项通过。随机 128x256 FP16 权重及 bias，INT8 存储 33536 vs 65792 bytes，前向相对 L2 误差 0.006822。不是整模型或峰值内存测量。测试源码 Git blob 79e4e6ef1862462b11415608f9c865dccd541c06，模块 blob 8096f686d031565afbbfbeb2ffcce203f0eeab14。
 - 当前容器确认 torch/safetensors 可用，diffusers/accelerate/bitsandbytes/peft 不可用。需后续集成、逐层误差及真实图像独立验证；反量化临时分配可能提高峰值。此前研发记录中的测试声明未在本轮复核。main 不变。
+
+## V0.1.8-dev.15
+- 任务2：选择性替换 UNet 标准注意力投影（to_q/k/v、to_out.0），仅 CPU FP16 大于等于4096元素的线性层；其余层保留原精度。实验入口 ZHENGDAO_EXPERIMENTAL_INT8=1，CUDA 基础模型限定，不自动启用、不混用 LoRA。显式 CPU 卸载包含 buffers，报告量化层数及存储字节数。
+- 本地隔离目录实际执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU PyTorch 小型多层网络、选择性替换、前向误差阈值2%、不支持配置拒绝）。本地测试模块 blob 387f3434bc529c16e76916956067eb4dad87cef2，测试 blob 3f8fe07851a0c7b5a004ef90e770c665ed50b98d；提交后需核对一致性。
+- 未执行真实 Diffusers/Accelerate CUDA pipeline；量化仍需完整 FP16 初始加载，反量化峰值、attention processor 兼容性、图像质量及训练均待验证。实验路径不可视为已验收。main 不变。

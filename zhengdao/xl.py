@@ -50,7 +50,9 @@ class XL:
                 "path": str(self.path.resolve()), "adapter": str(Path(self.adapter).resolve()) if self.adapter else None,
                 "prompt": prompt, "negative": negative, "seed": seed, "mode": mode
             }, {"rgb": rgb, "mask": mask})
-        report, result = retry_stage(attempt)
+        import os
+        # Explicit experimental comparison only; normal editing stays FP16.
+        report, result = attempt('int8') if os.environ.get('ZHENGDAO_EXPERIMENTAL_INT8') == '1' else retry_stage(attempt)
         self.policies.extend(report["policies"])
         if result is None or result.shape != rgb.shape or result.dtype != np.uint8:
             raise ValueError("模型子进程返回了无效图像。")
@@ -63,6 +65,8 @@ class XL:
             import torch
             from diffusers import StableDiffusionXLInpaintPipeline
             resources = probe()
+            if mode == 'int8' and (resources.device != 'cuda' or self.adapter):
+                raise ValueError('实验性 INT8 仅支持 CUDA 基础模型，暂不支持 LoRA。')
             if mode == 'disk':
                 if resources.device != 'cuda' or offload_dir is None:
                     raise StageError('磁盘卸载当前仅支持 CUDA 子进程。', resource=True)
@@ -87,10 +91,19 @@ class XL:
             if self.adapter:
                 pipe.load_lora_weights(str(self.adapter), local_files_only=True, use_safetensors=True,
                                        weight_name="pytorch_lora_weights.safetensors")
+            if mode == 'int8':
+                from .xl_quant import quantize_attention
+                stats = quantize_attention(pipe.unet)
+                self.policies.append(f"experimental-int8:{stats['layers']}:{stats['before_bytes']}->{stats['after_bytes']}")
+                print('INT8 attention:', stats, flush=True)
             pipe.enable_vae_tiling()
             pipe.enable_vae_slicing()
             if mode == "disk":
                 install_hooks(pipe, offload_dir, torch.device("cuda:0"), unet_ready=True)
+            elif mode == "int8":
+                from accelerate import cpu_offload
+                for module in (pipe.unet, pipe.text_encoder, pipe.text_encoder_2, pipe.vae):
+                    cpu_offload(module, execution_device=torch.device("cuda:0"), offload_buffers=True)
             elif policy == "model":
                 pipe.enable_model_cpu_offload()
             elif policy == "sequential":
@@ -110,11 +123,11 @@ class XL:
                 out = Image.fromarray(np.rint(result.clip(0, 1)*255).astype(np.uint8)).crop(crop)
                 return np.asarray(out.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.LANCZOS))
             finally:
-                if mode != 'disk':
+                if mode not in ('disk', 'int8'):
                     pipe.maybe_free_model_hooks()
                 # Disk mappings are released on worker exit, before parent cleanup.
 
-        if mode not in ('full', 'offload', 'disk', 'compact'):
+        if mode not in ('full', 'offload', 'disk', 'compact', 'int8'):
             raise ValueError('Invalid SDXL retry mode')
         return sample(schedule(probe(), retry=mode != 'full'))
 

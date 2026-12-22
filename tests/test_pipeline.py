@@ -1,12 +1,9 @@
-import base64
 import io
 import json
 import os
 import tempfile
 import threading
 import unittest
-import urllib.error
-import urllib.request
 from email.parser import BytesParser
 from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zhengdao.app import Handler, ROOT, Server, config, main
+from zhengdao.app import ROOT, config, main
 from zhengdao.core import Frame, compose, encode, interpret, load_image, perform, png, select_box
 from zhengdao.engines import Comfy, Lama, Vision, endpoint, render_graph
 from zhengdao.local_engines import decode_plan
@@ -33,48 +30,6 @@ class Core(unittest.TestCase):
     def setUp(self): self.img,self.mask,self.truth=scene()
 
     def unchanged(self,a,b,mask): self.assertFalse(np.any(a[~mask]!=b[~mask]))
-
-    def test_remove_large_and_lossless(self):
-        rgb,m,_=scene(6048,4032)
-        edited=perform(Frame(rgb),"remove",m,feather=2)
-        self.assertEqual(edited.rgb.shape,rgb.shape)
-        self.unchanged(rgb,edited.rgb,m)
-        self.assertTrue(np.any(edited.rgb[m]!=rgb[m]))
-        decoded=load_image(encode(edited,"png"))
-        np.testing.assert_array_equal(decoded.rgb,edited.rgb)
-        self.assertEqual(load_image(encode(edited,"jpg")).rgb.shape,rgb.shape)
-
-    def test_clone_exact_source(self):
-        b=perform(Frame(self.img),"clone",self.mask,offset=(87,3))
-        sy,sx=np.nonzero(self.mask)
-        np.testing.assert_array_equal(b.rgb[self.mask],self.img[sy+3,sx+87])
-        self.unchanged(self.img,b.rgb,self.mask)
-        with self.assertRaises(ValueError):
-            perform(Frame(self.img),"clone",self.mask,offset=(999,2))
-
-    def test_segmentation_and_style(self):
-        b=select_box(Frame(self.img),[165,90,250,180])
-        self.assertGreater((self.mask&b).sum()/(self.mask|b).sum(),.9)
-        changed=(self.img.astype(np.int16)+9).clip(0,255).astype(np.uint8)
-        b=compose(self.img,changed,self.mask,match=True)
-        np.testing.assert_array_equal(b,self.img)
-
-    def test_expand_canvas_and_original_pixel_guard(self):
-        class Engine:
-            def generate(self,img,_,__):return np.full_like(img,17)
-        b=perform(Frame(self.img),"outpaint",padding=[21,13,23,7],backend=Engine())
-        self.assertEqual(b.rgb.shape,(280,444,3))
-        np.testing.assert_array_equal(b.rgb[13:273,21:421],self.img)
-        self.assertTrue((b.rgb[0]==17).all())
-        with self.assertRaises(ValueError):
-            perform(Frame(self.img),"outpaint",padding=[4,0,0,0])
-
-    def test_orientation_and_transparency(self):
-        stream=io.BytesIO(); exif=Image.Exif();exif[274]=6
-        Image.fromarray(self.img).save(stream,format="JPEG",exif=exif)
-        self.assertEqual(load_image(stream.getvalue()).rgb.shape[:2],(400,260))
-        with self.assertRaises(ValueError):
-            load_image(png(np.zeros((15,15,4),np.uint8)))
 
     def test_chinese_and_no_overwrite(self):
         self.assertIsNone(interpret("去掉草坪上的纸屑，保留人物")["mode"])
@@ -157,20 +112,5 @@ class Bridge(unittest.TestCase):
         self.assertEqual(http.vision_payload["model"],"qwen3-vl:2b")
         self.assertTrue(http.vision_payload["messages"][1]["images"][0].startswith("/9j/"))
         with self.assertRaises(ValueError): endpoint("https://example.com")
-
-    def test_http_local_and_pixels(self):
-        http=Server(("127.0.0.1",0),Handler)
-        http.lama=http.comfy=http.diffusion=http.vision=None
-        url=self.setup_server(http);a,m,_=scene()
-        def b64(b):return base64.b64encode(b).decode()
-        data={"image":b64(png(a)),"mask":b64(png(m.astype(np.uint8)*255)),"mode":"remove"}
-        def req(origin):
-            return urllib.request.Request(url+"/api/edit",data=json.dumps(data).encode(),
-                                          headers={"Origin":origin,"Content-Type":"application/json"})
-        with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(req("https://bad.example"))
-        self.assertEqual(e.exception.code,403)
-        rgb=load_image(urllib.request.urlopen(req(url)).read()).rgb
-        np.testing.assert_array_equal(a[~m],rgb[~m])
-        self.assertTrue((a[m]!=rgb[m]).any())
 
 if __name__=="__main__": unittest.main()

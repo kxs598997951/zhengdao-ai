@@ -1,3 +1,5 @@
+> 当前交付架构为原生 Tkinter 客户端；历史浏览器测试记录仅作研发追溯，不再属于现行验收范围。
+
 # 部署一套工具，不拼模型界面
 
 ## 统一启动（V0.1.7）
@@ -9,7 +11,7 @@
 1. 首先检查项目 .venv、系统 PATH、Windows Python 注册表及已安装 Python 管理器、常见 Mac Python 路径和已有 uv 管理的解释器。逐一输出实际版本、位置和兼容结论。标准 64 位 CPython 3.12/3.13 可复用；不直接使用 Python 3.15 或 free-threaded 构建。兼容的现有 .venv 原样保留；使用系统解释器新建 venv 时开启 system-site-packages 以复用兼容的已安装库，安装其他库只修改项目 venv。先尝试 ensurepip 补齐本地缺失的 pip；确实不兼容的旧 venv 会备份。没有兼容 Python 时，优先复用已安装 uv；只有缺少可用 uv 才从已校验的 [uv 0.9.18](https://github.com/astral-sh/uv/releases/tag/0.9.18) 准备独立 Python 3.12。
 2. 探测 NVIDIA 设备、Apple Silicon 或 CPU；检查实际安装的项目依赖及其传递依赖版本，而非仅判断旧安装标记。兼容的 PyTorch 2.8 至 3.0 之前版本及 GPU 构建可复用；CUDA 机器装的是 CPU 构建时才补齐官方 CUDA 12.8 对应的 PyTorch 2.8.0 包。只调用 pip 补齐缺失/冲突，使用二进制 wheel，不无差别重装。运行实际导入与张量检查，运行异常报告原因，不自动替换系统驱动。
 3. 先校验本地已有模型，缺失或损坏才下载两份固定推理清单及 llama.cpp。本版默认使用 [Qwen3-VL-4B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/tree/1cd86afb9a95c410a6038ab3b40d8b578c892266)，不下载 2B、8B 或原始训练权重，也不删除旧模型、8B 断点或旧训练清单。4B 原始训练权重的独立清单见 vision-training.lock.json；LFS 权重校验 SHA-256，小型 Git 文件校验 Git blob ID。
-4. 校验资源后在浏览器打开 `http://127.0.0.1:8765/`，仅监听本机。已验证资源可离线复用。不会上传照片或自动开始训练。
+4. 校验资源后直接启动 `python -m zhengdao.desktop` 原生客户端。已验证资源可离线复用。不会上传照片或自动开始训练。
 
 基础和高质量模型约 11.96 GiB，其中 4B 量化版约 2.75 GiB；可选 4B 原始训练模型约 8.28 GiB，加上 Python、CUDA 依赖及缓存，全新安装建议至少 50 GiB 空闲空间；已有合格资源直接复用，后续素材与训练输出另计。若需要重跑，直接双击相同入口，支持 Range 的下载会保留 .part 继续，完成文件校验摘要后原子替换。网关不支持 Range 时该文件从头重新下载。首次启动需要能访问所需资源的一种有效下载源。V0.1.5 下载队列与进度：
 
@@ -51,7 +53,7 @@ V0.1.4 新增本地 HTTP 模拟断网、换源续传、失败保留、源选择�
 
 1. 按 [ComfyUI 官方工程](https://github.com/Comfy-Org/ComfyUI) 安装，将兼容的 SDXL inpaint 单文件权重放入 `models/checkpoints/`。
 2. 在本项目 `config.local.json` 里设置 `generation.checkpoint`。匹配 SDXL 架构的 LoRA 可加到 `generation.loras`，每项例如 `{"name":"photo.safetensors","model":0.6,"clip":0.6}`。FLUX 不复用同一工作流。
-3. 用 `bash scripts/start-mac.sh --config config.local.json --comfy http://127.0.0.1:8188` 启动，保留同一 UI。该外接后端仅已验接口及工作流，不代替默认引擎的真实验收。
+3. 外接 ComfyUI 仅保留可选文件命令行接口，不是原生客户端启动参数。
 
 仅允许本机或显式指定的局域网引擎；不要暴露服务到公网。远端 ComfyUI 会在自身 input/output 目录落盘，默认本地引擎不需要向远端发送照片。
 

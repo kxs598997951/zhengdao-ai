@@ -2,7 +2,6 @@
 import sys
 from pathlib import Path
 
-from .core import encode, load_image, load_mask
 from .hardware import probe_isolated, schedule
 from .local_engines import ManagedVision
 from .personal import Personal
@@ -41,43 +40,3 @@ class Studio:
         except (ImportError, ValueError, RuntimeError, OSError, __import__("subprocess").SubprocessError) as exc:
             state["message"] = str(exc)
         return state
-
-    def handle(self, handler, req, decode):
-        store, path = self.personal, handler.path
-        if path == "/api/reference":
-            count = store.add(load_image(decode(req["image"])))
-            return handler.data({"count": count})
-        if path == "/api/accept":
-            if req.get("consent") is not True:
-                raise ValueError("请先确认同意保存该样本。")
-            store.accept(req["ticket"])
-            return handler.data({"saved": True})
-        if path == "/api/render":
-            item = store.get(req["ticket"])
-            fmt = req.get("format", "png")
-            return handler.send(200, encode(item.result, fmt), "image/png" if fmt == "png" else "image/jpeg")
-        if not self.editor:
-            raise ValueError("本次部署未启用 SDXL 或视觉模型不完整。")
-        store.forget()
-        if handler.server.diffusion:
-            handler.server.diffusion.release()
-        if handler.server.lama:
-            handler.server.lama.release()
-        frame = load_image(decode(req["image"]))
-        mask = None
-        if req.get("padding") is None and req.get("mask"):
-            mask = load_mask(decode(req["mask"]), frame.rgb.shape[1::-1], resize=req.get("preview_mask") is True)
-        elif req.get("padding") is not None and req.get("mask"):
-            raise ValueError("扩图与局部遮罩不能同时提交。")
-        elif req.get("padding") is None and req.get("auto_locate") is not True:
-            raise ValueError("请标记选区或明确启用自动定位。")
-        status = self.status()
-        if not status["ready"]:
-            raise ValueError(status["message"])
-        ref = store.nearest(frame) if req.get("personal") is True else None
-        outcome = self.editor.run(frame, req["prompt"], mask, padding=req.get("padding"), reference=ref,
-                                  feather=req.get("feather", 0), match=req.get("match") is True)
-        outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter), adapter_mode=self.adapter_mode,
-                              model="SDXL inpainting 0.1", vision_mode=self.vision_mode, model_versions=self.model_versions, vision=("Qwen3-VL PEFT "+self.vision_mode if self.vision_mode != "base_gguf" else f"Qwen3-VL-{VISION[self.profile['vision']]} Q4_K_M"))
-        return handler.data({"ticket": store.remember(outcome), "report": outcome.report})
-

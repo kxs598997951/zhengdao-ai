@@ -1,3 +1,5 @@
+> 当前交付架构为原生 Tkinter 客户端；历史浏览器测试记录仅作研发追溯，不再属于现行验收范围。
+
 # 验证记录 · 2026-12-19
 
 环境为 Linux x86_64 CPU、Python 3.12、OpenCV 4.14 / ONNX Runtime 1.32 / Pillow 13；另用 Chromium 通过网页实际操作。没有在用户 Mac、朋友的 Windows 或公司 GPU 主机上执行。没有购买算力或运行训练。
@@ -19,7 +21,7 @@
 ZD_TEST_LAMA="$(pwd)/models/lama_fp32.onnx" .venv/bin/python -m unittest discover -s tests -v
 ```
 
-未指定 `ZD_TEST_LAMA` 时真实模型测试会明确跳过，不计作通过。浏览器复核可用环境内安装的 Node 和 Playwright，然后执行 `ZD_TEST_LAMA=/绝对路径/lama_fp32.onnx sh tests/check-browser.sh`。可用 `PLAYWRIGHT_MODULE` 指定模块位置、`CHROME_BIN` 指定浏览器路径。
+未指定 `ZD_TEST_LAMA` 时真实模型测试会明确跳过，不计作通过。浏览器复核已移除历史浏览器测试入口；现行客户端测试使用 tests/check_native_startup.py。
 
 公开测试素材来自 [Carve/LaMa-ONNX 固定版本](https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444) 的 `image.jpg` 与 `mask.png`；合成图由测试代码现场构造。本记录不代表真实摄影作品的边缘自然度、复杂纹理质量、M2 速度、显存、色彩管理或 Safari 兼容性验收。
 
@@ -52,9 +54,7 @@ ZD_TEST_LAMA="$(pwd)/models/lama_fp32.onnx" .venv/bin/python -m unittest discove
 ```bash
 # V0.1 基础、保护与真实 LaMa
 ZD_TEST_LAMA="$(pwd)/models/lama/lama_fp32.onnx" .venv/bin/python -m unittest discover -s tests -v
-ZD_TEST_LAMA="$(pwd)/models/lama/lama_fp32.onnx" sh tests/check-browser.sh
 # 同一个页面的真实 Qwen → 真实填充 → 真实扩图
-ZD_FULL_PHOTO=/本地路径/china.jpg sh tests/check-full-browser.sh
 ```
 
 Node 测试需要 Playwright 和 Chromium；可通过 `PLAYWRIGHT_MODULE` 和 `CHROME_BIN` 指定安装位置。可在测试脚本里指定 `ZD_FULL_TEST_DIR` 保留图片和记录。部署默认 512 局部预算、18 步；上表耗时不代表默认参数或 Mac 的实际性能。

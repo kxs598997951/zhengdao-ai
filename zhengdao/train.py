@@ -20,6 +20,7 @@ from .generation_replay import snapshot, parent_snapshot, restore_adapter, WEIGH
 from .parameter_evidence import parameter_digest, require_change
 from .generation_objective import inpaint_loss
 from .generation_alignment import aligned_crop
+from .generation_condition import condition
 
 
 def read_pair(folder, side):
@@ -31,22 +32,6 @@ def read_pair(folder, side):
     target = load_image_file(folder/"target.png").rgb
     mask = load_mask((folder/"mask.png").read_bytes(), source.shape[1::-1])
     return (prompt, *aligned_crop(source, target, mask, side))
-
-
-def condition(pipe, pair, device):
-    import torch
-    from torch.nn.functional import adaptive_max_pool2d
-    prompt, target, visible, matte = pair
-    with torch.no_grad():
-        encoded, _, pooled, _ = pipe.encode_prompt(prompt=prompt, device=device, do_classifier_free_guidance=False)
-        def latent(image):
-            sample = pipe.vae.encode(image.to(device)).latent_dist.sample()
-            return (sample*pipe.vae.config.scaling_factor).cpu()
-        target_latent = latent(target)
-        context = latent(visible)
-    mask = adaptive_max_pool2d(matte, target_latent.shape[-2:])
-    side = target.shape[-1]
-    return target_latent, context, mask, encoded.cpu(), pooled.cpu(), torch.tensor([[side, side, 0, 0, side, side]])
 
 
 def fit(unet, scheduler, samples, steps, device, dtype, output, rank=4, seed=42, plan=None, checkpoint=None, parent=None, accumulation=1):

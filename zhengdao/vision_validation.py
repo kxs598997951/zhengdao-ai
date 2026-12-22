@@ -28,8 +28,12 @@ def base_snapshot(base):
 def data_snapshot(manifest, rows):
     root = manifest.resolve().parent
     paths = {Path(item["path"]) for split in rows.values() for row in split for item in row["images"]}
-    return {"manifest_sha256": sha256(manifest),
-            "images": {str(p.relative_to(root)): sha256(p) for p in sorted(paths)}}
+    result = {"manifest_sha256": sha256(manifest),
+              "images": {str(p.relative_to(root)): sha256(p) for p in sorted(paths)}}
+    ledger = root / "corrections.json"
+    if ledger.exists():
+        result["corrections_sha256"] = sha256(ledger)
+    return result
 
 
 def adapter_snapshot(adapter):
@@ -135,8 +139,8 @@ def main():
         if a.baseline is None or adapter_snapshot(a.baseline) != parent:
             raise ValueError("续训对照必须使用训练记录中的父适配器。")
         parent_meta = verify_candidate(a.baseline, base)
-        from .replay import require_history
-        require_history(parent_meta.get("replay_snapshot"), meta.get("replay_snapshot"))
+        from .replay import require_corrected_history
+        require_corrected_history(parent_meta.get("replay_snapshot"), meta.get("replay_snapshot"), a.manifest.resolve().parent)
     elif a.baseline is not None:
         raise ValueError("首次训练必须与基础模型对照。")
     from .adaptive_training import run_adaptive, vision_footprint

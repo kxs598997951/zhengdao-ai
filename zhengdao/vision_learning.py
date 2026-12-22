@@ -172,17 +172,20 @@ def runtime(base, adapter=None, training=False, rank=8, *, plan):
 
 
 def train(args, rows):
-    if getattr(args, "nf4", False):
-        from .vision_nf4 import select
-        return train_attempt(args, rows, select(args.base))
+    from .resume_policy import saved_quantization, select_quantized
     from .vision_nf4 import select
+    exists, mode = saved_quantization(args.output)
     def quantized():
-        return select(args.base)
+        return select_quantized(args.output, lambda: select(args.base))
+    if getattr(args, "nf4", False) or (exists and mode == "nf4"):
+        return train_attempt(args, rows, quantized())
     return run_adaptive(vision_footprint(args.base), lambda plan: train_attempt(args, rows, plan),
                         quantized=quantized)
 
 
 def train_attempt(args, rows, plan):
+    from .resume_policy import require_compatible
+    require_compatible(args.output, getattr(plan, 'quantization', None))
     import torch
     from .vision_validation import base_snapshot, data_snapshot, adapter_snapshot, verify_candidate
     torch.manual_seed(args.seed)

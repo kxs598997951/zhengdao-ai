@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from .job_guard import lease, occupied
 
 
 class Jobs:
@@ -12,9 +13,10 @@ class Jobs:
         self.models = Path(models).resolve()
         self.process = None
         self.job = None
+        self.lock = self.models/'.learning-resource.lock'
 
     def busy(self):
-        return self.process is not None and self.process.poll() is None
+        return (self.process is not None and self.process.poll() is None) or occupied(self.lock)
 
     def start(self, database, req):
         if self.busy():
@@ -36,7 +38,7 @@ class Jobs:
             if previous not in self.names() or previous == name:
                 raise ValueError('未知历史任务')
             old = self.root/previous
-            if not (old/'result.json').is_file():
+            if self.status(previous)['status'] != 'candidate_unverified':
                 raise ValueError('历史训练尚未成功')
             options.update(previous=str(old/'corpus'),vision_parent=str(old/'output'/'vision'),generation_parent=str(old/'output'/'generation'))
         config = dict(database=str(Path(database).resolve()),corpus=str(folder/'corpus'),models=str(self.models),vision_base=str(base.resolve()),output=str(folder/'output'),**options)
@@ -46,10 +48,23 @@ class Jobs:
         self.job = name
         return self.status(name)
 
+    def resume(self, name):
+        if self.busy() or name not in self.names():
+            raise ValueError('任务运行中或历史任务不存在')
+        folder = self.root/name
+        if (folder/'result.json').exists():
+            raise ValueError('已发布任务不能覆盖')
+        with (folder/'train.log').open('ab') as log:
+            self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT)
+        self.job = name
+        return self.status(name)
+
     def names(self):
         return sorted(p.name for p in self.root.iterdir() if p.is_dir() and (p/'request.json').is_file()) if self.root.exists() else []
 
     def status(self,name=None):
+        if name is None and self.job is None and (self.root/'active.json').is_file():
+            name = json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']
         name = name or self.job
         if name is None:
             return dict(status='idle',jobs=self.names())
@@ -57,9 +72,14 @@ class Jobs:
             raise ValueError('未知任务')
         folder = self.root/name
         code = self.process.poll() if name==self.job and self.process else None
-        state = 'running' if name==self.job and self.busy() else 'unknown'
+        state = 'running' if self.busy() and (name==self.job or ((self.root/'active.json').is_file() and json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']==name)) else 'unknown'
         if (folder/'result.json').is_file():
-            state = 'candidate_unverified'
+            from .inference_binding import learning_record
+            try:
+                record = learning_record(folder/'output')
+                state = 'candidate_unverified' if all(m['status']=='candidate_unverified' for m in record['models'].values()) else 'invalid'
+            except (OSError,ValueError,KeyError):
+                state = 'invalid'
         elif code is not None:
             state = 'failed'
         log = folder/'train.log'
@@ -74,10 +94,17 @@ def main(folder):
     from .learning_run import prepare_and_run
     folder = Path(folder)
     config = json.loads((folder/'request.json').read_text(encoding='utf-8'))
-    result = prepare_and_run(**config)
-    temp = folder/'result.tmp'
-    temp.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
-    os.replace(temp,folder/'result.json')
+    from .learning_run import run
+    from .model_registry import atomic_json
+    with lease(Path(config['models'])/'.learning-resource.lock'):
+        atomic_json(folder.parent/'active.json',dict(name=folder.name))
+        if Path(config['corpus']).exists():
+            options = {k:config[k] for k in ('epochs','vision_parent','generation_parent') if k in config}
+            result = run(config['corpus'],config['models'],config['vision_base'],config['output'],
+                         resume=(Path(config['output'])/'job.json').is_file(),**options)
+        else:
+            result = prepare_and_run(**config)
+        atomic_json(folder/'result.json',result)
 
 
 if __name__ == '__main__':

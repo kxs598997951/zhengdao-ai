@@ -130,7 +130,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.server.jobs and self.server.jobs.busy():
                 return self.data({"error":"训练正在运行，请等待完成。"},429)
-            self.dispatch(req)
+            if self.server.jobs and not (self.path=="/api/learning" and req.get('action') in ('train','resume')):
+                from .job_guard import lease
+                with lease(self.server.jobs.lock):
+                    self.dispatch(req)
+            else:
+                self.dispatch(req)
         except (ValueError, KeyError, TypeError, OSError, cv2.error, Image.DecompressionBombError) as exc:
             self.data({"error":str(exc)[:400]},400)
         except Exception as exc:
@@ -156,6 +161,10 @@ class Handler(BaseHTTPRequestHandler):
                 for engine in (self.server.diffusion,self.server.lama):
                     if engine: engine.release()
                 return self.data(self.server.jobs.start(self.server.learning.database,req))
+            if req["action"]=="resume":
+                for engine in (self.server.diffusion,self.server.lama):
+                    if engine: engine.release()
+                return self.data(self.server.jobs.resume(req["name"]))
             if req["action"]=="hardware":
                 from .hardware import probe_isolated
                 return self.data(probe_isolated().status())

@@ -1,0 +1,26 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+from zhengdao.learning_versions import Versions
+
+
+class VersionsTest(unittest.TestCase):
+    def test_routes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            jobs=SimpleNamespace(root=root/'jobs',names=lambda:['one'],status=lambda n:{'status':'candidate_unverified'})
+            versions=Versions(root,root/'models',jobs)
+            registry=Mock(); versions.registry=Mock(return_value=registry)
+            report=root/'report.json'; report.write_text('{"kind":"vision","screen_passed":false}')
+            req=dict(name='one',kind='vision',report=str(report),version='v1',reviewer='human',notes='checked')
+            self.assertFalse(versions.dispatch('report',req)['screen_passed'])
+            versions.dispatch('approve',req)
+            registry.approve.assert_called_once_with('v1',jobs.root/'one'/'output'/'vision',report,'human','checked')
+            self.assertTrue(versions.dispatch('activate',req)['restart_required'])
+            registry.activate.assert_called_once_with('v1')
+            versions.dispatch('rollback',req); registry.rollback.assert_called_once()
+            with self.assertRaises(ValueError): versions.dispatch('approve',dict(req,name='../escape'))
+            jobs.status=lambda n:{'status':'invalid'}
+            with self.assertRaises(ValueError): versions.dispatch('approve',req)

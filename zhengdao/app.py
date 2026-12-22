@@ -60,6 +60,7 @@ class Server(ThreadingHTTPServer):
     studio=None
     learning=None
     jobs=None
+    versions=None
     daemon_threads=True
     allow_reuse_address=True
 
@@ -165,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
                 for engine in (self.server.diffusion,self.server.lama):
                     if engine: engine.release()
                 return self.data(self.server.jobs.resume(req["name"]))
+            if req["action"] in ("versions","report","approve","activate","rollback"):
+                return self.data(self.server.versions.dispatch(req["action"],req))
             if req["action"]=="hardware":
                 from .hardware import probe_isolated
                 return self.data(probe_isolated().status())
@@ -272,6 +275,8 @@ def main(argv=None):
                 server.learning=LearningCenter(selected["data_dir"],vision if isinstance(vision,ManagedVision) else None)
                 from .learning_jobs import Jobs
                 server.jobs=Jobs(selected["data_dir"],args.models)
+                from .learning_versions import Versions
+                server.versions=Versions(selected["data_dir"],args.models,server.jobs)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V{__version__}：{url}",flush=True)

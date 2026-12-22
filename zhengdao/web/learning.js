@@ -62,6 +62,13 @@
   bind('jobHardware',async()=>{const r=await api('hardware');status(r.name+' · RAM '+r.free_ram+'/'+r.total_ram+' GiB'+(r.free_vram==null?'':' · VRAM '+r.free_vram+'/'+r.total_vram+' GiB'))});
   bind('jobStart',async()=>{await api('train',{name:el('jobName').value,vision_base:el('jobBase').value,epochs:Number(el('jobEpochs').value),previous:el('jobParent').value});await pollJob()});
   bind('jobResume',async()=>{await api('resume',{name:el('jobParent').value});await pollJob()});
+  const versionRequest=()=>({name:el('jobParent').value,kind:el('versionKind').value,report:el('versionReport').value,version:el('versionName').value,reviewer:el('versionReviewer').value,notes:el('versionNotes').value});
+  function showVersion(data){el('versionDetails').textContent=JSON.stringify(data,null,2)}
+  bind('versionRead',async()=>showVersion(await api('report',versionRequest())));
+  bind('versionRefresh',async()=>showVersion(await api('versions')));
+  for(const [id,action] of [['versionApprove','approve'],['versionActivate','activate'],['versionRollback','rollback']]){
+    bind(id,async()=>{if(!window.confirm('确认执行模型'+({approve:'人工批准',activate:'激活',rollback:'回滚'})[action]+'？'))return;const result=await api(action,versionRequest());showVersion(await api('versions'));status(result.restart_required?'已保存，重启工作台生效':'已批准，尚未激活')});
+  }
   setInterval(()=>pollJob().catch(e=>{el('jobState').textContent=e.message}),3000);
   pollJob().catch(e=>{el('jobState').textContent=e.message});
   refresh().catch(e=>status(e.message));

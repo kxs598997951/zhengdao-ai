@@ -176,6 +176,10 @@ def main():
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
         parser.error('候选视觉模型必须同时指定基础权重与适配器。')
     override = (args.experimental_vision_base, args.experimental_vision_adapter) if args.experimental_vision_adapter else None
+    if override is None and not args.experimental_sam2:
+        # The normal desktop launcher opens the same local workspace, not a second UI.
+        from .app import main as browser_main
+        return browser_main(['serve','--open','--models',str(args.models),'--personal-dir',str(args.personal_dir)])
     predictor = None
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2

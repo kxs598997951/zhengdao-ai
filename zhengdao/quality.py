@@ -13,6 +13,7 @@ from PIL import Image
 
 from .core import Frame, bounds, checked_mask, compose, expand
 from .intent import validate_instruction
+from .scene_context import scene_context, planning_request
 
 from .semantic_tasks import PLAN, JUDGE, PLANNER, REVIEWER, task_spec, validate_image_count, response_schema, validate_answer, validate_task_answer
 
@@ -106,7 +107,8 @@ class Editor:
             plan_images.append(("个人风格参考", reference))
         request = ("仅扩展画布，左上右下像素 " + str(padding) if padding is not None
                    else "仅在红色授权区去物或填充") + "。摄影师需求：" + instruction
-        plan = run_task(self.worker, "plan", request, plan_images)
+        evidence = scene_context(run_task, self.worker, original, instruction)
+        plan = run_task(self.worker, "plan", planning_request(request, evidence), plan_images)
         if plan["operation"] not in allowed:
             raise ValueError("操作与选区不一致，请核对指令或扩图设置。" + plan["shadow"][:120])
         prompt, negative = plan["prompt"], plan["negative"]
@@ -141,6 +143,6 @@ class Editor:
         choice, patch = best
         result = Frame(frame.rgb.copy(), frame.icc)
         result.rgb[region] = patch
-        return Outcome(frame, mask, result, {"instruction": instruction, "plan": plan,
+        return Outcome(frame, mask, result, {"instruction": instruction, "scene_evidence": evidence, "plan": plan,
                         "attempts": history, "selected": choice, "padding": padding,
                         "reference": reference is not None, "localization": localization, "passed": history[choice]["passed"]})

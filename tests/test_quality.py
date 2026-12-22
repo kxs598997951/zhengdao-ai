@@ -21,7 +21,10 @@ class VisionDouble:
 
     def chat(self, payload, context):
         self.payloads.append(payload)
-        if "operation" in payload["response_format"]["json_schema"]["schema"]["properties"]:
+        fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+        if "visible_content" in fields:
+            return json.dumps({key: "可见证据" for key in fields})
+        if "operation" in fields:
             return json.dumps(dict(operation=self.operation, scene="石路上有纸屑", protect="人物", shadow="右侧",
                                    prompt="sunlit pavement", negative="paper"))
         score = next(self.scores)
@@ -59,7 +62,9 @@ class Quality(unittest.TestCase):
         self.assertTrue((item.result.rgb[self.mask] == 70).all())
         self.assertTrue((item.result.rgb[~self.mask] == 120).all())
         self.assertEqual([sum(c["type"] == "image_url" for c in p["messages"][1]["content"])
-                          for p in self.worker.payloads], [3, 5, 5])
+                          for p in self.worker.payloads], [1, 3, 5, 5])
+        self.assertIn("scene_evidence", item.report)
+        self.assertIn("不扩大授权区域", self.worker.payloads[1]["messages"][1]["content"][0]["text"])
         item.result.rgb[0, 0] = 0
         self.assertFalse(protected_equal(self.frame.rgb, item.result.rgb, item.mask))
 

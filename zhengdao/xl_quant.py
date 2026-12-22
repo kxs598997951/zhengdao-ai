@@ -1,7 +1,7 @@
 """Experimental weight-only INT8 linear layer; not enabled in SDXL by default."""
 import torch
 from torch import nn
-from torch.nn import functional as F
+from .quant_forward import blocked_linear
 
 
 class Int8Linear(nn.Module):
@@ -21,9 +21,7 @@ class Int8Linear(nn.Module):
         self.out_features = weight.shape[0]
 
     def forward(self, x):
-        weight = (self.qweight.float() * self.scale.float()).to(x.dtype)
-        bias = None if self.bias is None else self.bias.to(x.dtype)
-        return F.linear(x, weight, bias)
+        return blocked_linear(x, self.qweight, self.scale, self.bias)
 
     def storage_bytes(self):
         return sum(t.numel() * t.element_size() for t in self.buffers())

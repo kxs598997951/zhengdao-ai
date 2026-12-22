@@ -36,3 +36,8 @@
 - 任务2：选择性替换 UNet 标准注意力投影（to_q/k/v、to_out.0），仅 CPU FP16 大于等于4096元素的线性层；其余层保留原精度。实验入口 ZHENGDAO_EXPERIMENTAL_INT8=1，CUDA 基础模型限定，不自动启用、不混用 LoRA。显式 CPU 卸载包含 buffers，报告量化层数及存储字节数。
 - 本地隔离目录实际执行 python -m unittest discover -s tests -v：2 项通过（真实 CPU PyTorch 小型多层网络、选择性替换、前向误差阈值2%、不支持配置拒绝）。本地测试模块 blob 387f3434bc529c16e76916956067eb4dad87cef2，测试 blob 3f8fe07851a0c7b5a004ef90e770c665ed50b98d；提交后需核对一致性。
 - 未执行真实 Diffusers/Accelerate CUDA pipeline；量化仍需完整 FP16 初始加载，反量化峰值、attention processor 兼容性、图像质量及训练均待验证。实验路径不可视为已验收。main 不变。
+
+## V0.1.8-dev.16
+- 任务2：INT8 注意力推理采用每256输出通道分块反量化，避免整层 FP32/FP16 临时权重同时驻留。推理专用，不用于训练；默认仍为 FP16。
+- 本轮在容器 /mnt/data/quant16 实际运行 python -m unittest discover -s tests -v，2项通过；CPU FP16、519输出通道、128行分块、带/不带 bias 与完整反量化结果比较（rtol/atol=.002），及非法参数检查。helper blob 80c9c9e2d39aaa9cc9be816d542c3aea1f6a50fb，test blob 187ee8eeec7b7e712a6635cc24f165e6c58ad91c。
+- 未执行完整模型、集成回归或实机；当前容器确认 torch/safetensors 可用，diffusers/accelerate 不可用。分块可能增加耗时，未实测显存峰值。量化质量门禁及像素级分割仍待开发。此前测试记录未复核。main 不变。

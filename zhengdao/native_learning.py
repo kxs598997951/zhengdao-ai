@@ -113,6 +113,7 @@ class LearningPanel:
     def clear(self):
         for widget in self.cards.winfo_children(): widget.destroy()
         self.rows=[]
+        self.offset=self.total=0
 
     def page(self, offset):
         try: req=self.request()
@@ -123,7 +124,11 @@ class LearningPanel:
             for item in data['items']:
                 item['thumbnail']=self.api.center.thumbnail(item['digest'])
             return data
-        self.task(work,lambda data:self.render(data,offset))
+        def done(data):
+            try: current=self.request()
+            except ValueError: return
+            if current==req: self.render(data,offset)
+        self.task(work,done)
 
     def render(self,data,offset):
         self.clear();self.offset=offset;self.total=data['total']
@@ -179,6 +184,9 @@ class LearningPanel:
 
     def apply_training(self,data):
         self.history.configure(values=['']+data['jobs'])
+        self.evaluation_job.configure(values=data['jobs'])
+        if self.vars['evaluation_job'].get() not in data['jobs']:
+            self.vars['evaluation_job'].set(data.get('name') or (data['jobs'][-1] if data['jobs'] else ''))
         state={'idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
         self.set_text(self.train_log,state+'\n'+data.get('log',''))
 
@@ -187,6 +195,7 @@ class LearningPanel:
 
     def build_evaluation(self):
         p=self.evaluation
+        self.evaluation_job=self.field(p,'evaluation_job','待评估训练任务',choices=[])
         self.field(p,'kind','模型类型','vision',choices=['vision','generation'])
         for key,title,path in [('external_root','独立测试照片','dir'),('cases','测试案例JSON','file'),('reviewer_binary','审核引擎','file'),('reviewer_model','审核模型','file'),('reviewer_projection','审核投影','file'),('reviewer_source','审核模型来源',None),('evaluated_source','被评估模型来源',None),('report','综合评估报告','file'),('version','版本名称',None),('reviewer','人工审核者',None),('notes','审核意见',None)]:
             self.field(p,'eval_'+key,title,path=path) if key in ('reviewer_binary','reviewer_model') else self.field(p,key,title,path=path)
@@ -200,7 +209,7 @@ class LearningPanel:
         self.eval_log=tk.Text(p,height=10,wrap='word');self.eval_log.pack(fill='both',expand=True)
 
     def version_request(self):
-        return dict(self.values(['kind','report','version','reviewer','notes']),name=self.vars['previous'].get())
+        return dict(self.values(['kind','report','version','reviewer','notes']),name=self.vars['evaluation_job'].get())
 
     def start_evaluation(self):
         req=dict(self.version_request(),**self.values(['external_root','cases','reviewer_projection','reviewer_source','evaluated_source']))
@@ -212,7 +221,7 @@ class LearningPanel:
         report=data.get('result',{}).get('report')
         if report and report!=self.last_eval_report:
             self.vars['report'].set(report);self.last_eval_report=report
-        log=data.get('status','')+'\n'+data.get('log','')+'\n'+data.get('error','')
+        log=data.get('status','')+'\n'+data.get('log','')+'\n'+(data.get('error') or '')
         if log!=self.last_eval_log:
             self.set_text(self.eval_log,log);self.last_eval_log=log
 

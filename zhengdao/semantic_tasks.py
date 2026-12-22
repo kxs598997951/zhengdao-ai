@@ -1,5 +1,6 @@
 """Shared open-vocabulary vision contracts for inference, training and evaluation."""
 from dataclasses import dataclass
+from .photo_labels import FIELDS as LABEL_FIELDS, SYSTEM as LABEL_SYSTEM, validate_labels
 from .scene_semantics import SCENE_FIELDS, SCENE_SYSTEM, validate_scene
 
 PLAN = {"operation": ["remove", "fill", "outpaint", "unclear"], "scene": str,
@@ -39,6 +40,7 @@ class Task:
 
 
 TASKS = {
+    "photo_labels": Task(LABEL_SYSTEM, LABEL_FIELDS, (1,), ()),
     "scene": Task(SCENE_SYSTEM, SCENE_FIELDS, (1,), ()),
     "plan": Task(PLANNER, PLAN, (3, 4), ("operation",)),
     "review": Task(REVIEWER, JUDGE, (5,), ("intent", "shadow_ok", "seam_ok")),
@@ -83,4 +85,6 @@ def validate_answer(fields, answer):
 
 def validate_task_answer(task, answer):
     result = validate_answer(task_spec(task).fields, answer)
+    if task == "photo_labels":
+        return validate_labels(result)
     return validate_scene(result) if task == "scene" else result

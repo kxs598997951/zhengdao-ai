@@ -1,3 +1,4 @@
+from approval_fixture import comprehensive
 import json
 import tempfile
 import unittest
@@ -25,7 +26,10 @@ class ModelRegistry(unittest.TestCase):
 
     def approve(self, version, passed=True):
         a,b = self.candidate(version,passed)
-        self.registry.approve(version,a,b,'reviewer','independent review')
+        with self.assertRaises(ValueError):
+            self.registry.approve(version,a,b,'reviewer','independent review')
+        full = comprehensive(self.root,a,'generation',b,tree_snapshot(self.base),{WEIGHT:fingerprint(a/WEIGHT)})
+        self.registry.approve(version,a,full,'reviewer','independent review')
         return a,b
 
     def test_approval_not_activation_and_rollback(self):

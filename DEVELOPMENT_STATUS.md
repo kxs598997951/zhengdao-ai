@@ -368,3 +368,7 @@
 
 ## V0.1.8-dev.93
 - zd93_reg 恢复8个历史测试文件（version、vision_gpu、vision_nf4、image_budget、locator、isolated、batch_corpus、validation）及8个源码文件（含原版__init__），逐一核对dev92 Git blob。实际回归155→160→163→167项全部通过，最终8.719秒；83/99常规测试文件，剩16个。DeprecationWarning作为错误、ResourceWarning全部显示，日志未见警告。真实CPU、PNG、独立子进程及模拟资源估算；非真实GPU/NF4训练。仅更新版本与记录，未修改生产逻辑。正式启动链及剩余回归未完成，阶段10未关闭。
+
+## V0.1.8-dev.94
+- zd94_reg 恢复4个历史测试文件（adaptive_training、staged_training、vision_validation、model_registry），原版Git blob均一致。前三个9项通过；原版model_registry三项因旧审批夹具被综合评估门禁拒绝，更新为明确模拟的综合证据并保留旧报告拒绝、篡改及回滚断言，生产门禁未修改。
+- 实际全恢复范围179项通过（7.975秒），87/99常规测试文件；DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。CPU小模型真实反向传播，GPU资源模拟。剩12个测试文件、正式启动链及真实模型待验证，阶段10未关闭。

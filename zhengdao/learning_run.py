@@ -1,0 +1,44 @@
+"""Sequential local training entry point; preserve corpus resolution and model identity."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from .learning_corpus import files
+
+
+def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None):
+    corpus, models, vision_base, output = map(lambda p: Path(p).resolve(), (corpus, models, vision_base, output))
+    if output.exists() or corpus in output.parents or output in corpus.parents:
+        raise ValueError('训练输出必须是独立的新目录')
+    if type(epochs) is not int or not 1 <= epochs <= 100:
+        raise ValueError('训练轮次无效')
+    meta = json.loads((corpus/'manifest.json').read_text(encoding='utf-8'))
+    if meta['files'] != files(corpus):
+        raise ValueError('训练快照文件发生变化')
+    side = meta['settings']['side']
+    if side not in (512, 768):
+        raise ValueError('当前生成训练器不支持该分辨率，不自动降低')
+    if not (vision_base/'config.json').is_file() or not list(vision_base.glob('*.safetensors')):
+        raise ValueError('缺少可训练视觉原始权重，GGUF不可用于此训练')
+    if not list((models/'sdxl'/'unet').glob('*.fp16.safetensors')):
+        raise ValueError('缺少生成模型权重')
+    if not (corpus/'vision'/'dataset.jsonl').is_file() or not all(list((corpus/'generation'/s).glob('*/edit.json')) for s in ('train','holdout')):
+        raise ValueError('缺少视觉或生成训练/留出数据')
+    v = [sys.executable,'-m','zhengdao.vision_learning','--base',str(vision_base),'--manifest',str(corpus/'vision'/'dataset.jsonl'),'--output',str(output/'vision'),'--epochs',str(epochs)]
+    g = [sys.executable,'-m','zhengdao.train','--models',str(models),'--corpus',str(corpus/'generation'),'--output',str(output/'generation'),'--epochs',str(epochs),'--side',str(side)]
+    if nf4: v.append('--nf4')
+    if vision_parent: v.extend(['--parent',str(Path(vision_parent).resolve())])
+    if generation_parent: g.extend(['--parent',str(Path(generation_parent).resolve())])
+    return v,g
+
+
+def run(corpus, models, vision_base, output, *, runner=subprocess.run, **options):
+    v,g = commands(corpus,models,vision_base,output,**options)
+    output=Path(output).resolve()
+    output.mkdir(parents=True,exist_ok=False)
+    for name,cmd in [('vision',v),('generation',g)]:
+        runner(cmd,check=True)
+        meta=json.loads((output/name/'training.json').read_text(encoding='utf-8'))
+        if meta.get('status')!='candidate_unverified' or not meta.get('parameter_evidence'):
+            raise ValueError('训练器未发布有效候选记录：'+name)
+    return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}

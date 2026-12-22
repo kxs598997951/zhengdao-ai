@@ -33,13 +33,13 @@ class Desktop:
         ttk.Label(bar,text="画笔").pack(side="left")
         ttk.Scale(bar,from_=3,to=80,variable=self.brush).pack(side="left")
         self.prompt=tk.Text(root,height=3); self.prompt.pack(fill="x",padx=10)
-        self.prompt.insert("1.0","请输入中文修图需求，并用画笔标记目标区域")
+        self.prompt.insert("1.0","")
         self.canvas=tk.Canvas(root,bg="#252525",highlightthickness=0)
         self.canvas.pack(fill="both",expand=True,padx=10,pady=8)
         self.canvas.bind("<Button-1>",self.paint)
         self.canvas.bind("<B1-Motion>",self.paint)
         self.canvas.bind("<ButtonRelease-1>",lambda e:setattr(self,"last",None))
-        self.status=tk.StringVar(value="打开原图开始；本版仍需手动标记。")
+        self.status=tk.StringVar(value="打开原图并输入中文指令；未标记时尝试自动定位。")
         ttk.Label(root,textvariable=self.status,wraplength=1000).pack(fill="x",padx=10,pady=8)
         root.protocol("WM_DELETE_WINDOW",self.close)
 
@@ -86,7 +86,7 @@ class Desktop:
             self.mask=Image.new("L",self.preview.size)
             self.last=None
             self.draw()
-            self.status.set(f"原图 {self.shape[1]}×{self.shape[0]}；画笔标记后输入中文指令。")
+            self.status.set(f"原图 {self.shape[1]}×{self.shape[0]}；输入中文指令；可选手动画笔。")
         self.task(work,done)
 
     def draw(self):
@@ -116,17 +116,19 @@ class Desktop:
         self.mask=Image.new("L",self.preview.size);self.draw()
 
     def edit(self):
-        if not self.path or self.result is not None or not self.mask.getbbox():
-            messagebox.showinfo("编辑","请打开原图并标记目标区域。");return
+        if not self.path or self.result is not None:
+            messagebox.showinfo("编辑","请先打开原图。");return
         instruction=self.prompt.get("1.0","end").strip()
-        path,mask=self.path,self.mask.copy()
+        if not instruction:
+            messagebox.showinfo("编辑","请输入中文修图指令。");return
+        path,mask=self.path,self.mask.copy() if self.mask.getbbox() else None
         self.status.set("正在理解照片、生成及复核；详细资源信息见控制台。")
         def work():
             self.studio.personal.forget()
             if not self.studio.editor:raise ValueError("高质量模型未启用或不完整。")
             frame=load_image_file(path)
             if frame.rgb.shape[:2]!=self.shape:raise ValueError("原图尺寸已变化，请重新打开。")
-            area=np.asarray(mask.resize(frame.rgb.shape[1::-1],Image.Resampling.NEAREST))>0
+            area=np.asarray(mask.resize(frame.rgb.shape[1::-1],Image.Resampling.NEAREST))>0 if mask is not None else None
             outcome=self.studio.editor.run(frame,instruction,area,feather=2)
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report

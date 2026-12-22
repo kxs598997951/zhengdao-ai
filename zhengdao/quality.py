@@ -73,7 +73,7 @@ def structured(worker, system, text, images, fields):
             valid = value in kind
         else:
             valid = (type(value) is kind and (kind != int or 0 <= value <= 100)
-                     and (kind != str or len(value) <= 512))
+                     and (kind != str or len(value) <= (4096 if k == "polygons" else 512)))
         if not valid:
             raise ValueError("看图模型返回了无效的检查项：" + k)
     return reply
@@ -108,6 +108,10 @@ class Editor:
         if type(feather) is not int or not 0 <= feather <= 48:
             raise ValueError("内侧羽化须为 0–48 像素。")
         original = thumbnail(frame.rgb)
+        localization = None
+        if padding is None and mask is None:
+            from .locator import locate
+            mask, localization = locate(self.worker, frame, instruction)
         if padding is not None:
             frame, mask = expand(frame, padding)
             allowed = {"outpaint"}
@@ -161,4 +165,4 @@ class Editor:
         result.rgb[region] = patch
         return Outcome(frame, mask, result, {"instruction": instruction, "plan": plan,
                         "attempts": history, "selected": choice, "padding": padding,
-                        "reference": reference is not None, "passed": history[choice]["passed"]})
+                        "reference": reference is not None, "localization": localization, "passed": history[choice]["passed"]})

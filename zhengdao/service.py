@@ -62,10 +62,12 @@ class Studio:
             handler.server.lama.release()
         frame = load_image(decode(req["image"]))
         mask = None
-        if req.get("padding") is None:
+        if req.get("padding") is None and req.get("mask"):
             mask = load_mask(decode(req["mask"]), frame.rgb.shape[1::-1], resize=req.get("preview_mask") is True)
-        elif req.get("mask"):
+        elif req.get("padding") is not None and req.get("mask"):
             raise ValueError("扩图与局部遮罩不能同时提交。")
+        elif req.get("padding") is None and req.get("auto_locate") is not True:
+            raise ValueError("请标记选区或明确启用自动定位。")
         status = self.status()
         if not status["ready"]:
             raise ValueError(status["message"])

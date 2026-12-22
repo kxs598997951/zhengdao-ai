@@ -14,7 +14,8 @@ XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
             "text_encoder/config.json", "text_encoder_2/config.json", "unet/config.json", "vae/config.json",
             "tokenizer/vocab.json", "tokenizer/merges.txt", "tokenizer/tokenizer_config.json",
             "tokenizer_2/vocab.json", "tokenizer_2/merges.txt", "tokenizer_2/tokenizer_config.json")
-VISION_FILES = ("Qwen3VL-8B-Instruct-Q4_K_M.gguf", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf")
+VISION_GROUP = "qwen4"
+VISION_FILES = ("Qwen3VL-4B-Instruct-Q4_K_M.gguf", "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf")
 
 
 def model_inputs(rgb, mask):
@@ -79,3 +80,4 @@ class XL:
                 pipe.maybe_free_model_hooks()
 
         return recover_oom(sample)
+

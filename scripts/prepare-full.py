@@ -117,7 +117,7 @@ def download(dst,url,size,sha,offline=False,*,health=None,catalog=None):
                       f"已保留 {amount(offset)} / {amount(size)}；连接/读取超时 25 秒。",flush=True)
                 print(f"  地址：{source}",flush=True)
                 request=urllib.request.Request(source,headers={"Accept-Encoding":"identity",
-                    "User-Agent":"ZhengdaoAI/0.1.5",
+                    "User-Agent":"ZhengdaoAI/0.1.7",
                     **({"Range":f"bytes={offset}-"} if offset else {})})
                 with open_url(request,timeout=25) as resp:
                     if health is not None: health.succeeded(source)
@@ -234,12 +234,11 @@ def install_runtime(models,offline=False,*,health=None):
                 backup.replace(dst)
             raise
 
-TRAIN_REPO="Qwen/Qwen3-VL-8B-Instruct"
-TRAIN_REV="0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"
+TRAIN_REPO="Qwen/Qwen3-VL-4B-Instruct"
+TRAIN_REV="ebb281ec70b05090aa6165b016eac8ec08e71b17"
 TRAIN_FILES=(
     "chat_template.json","config.json","generation_config.json","merges.txt",
-    "model-00001-of-00004.safetensors","model-00002-of-00004.safetensors",
-    "model-00003-of-00004.safetensors","model-00004-of-00004.safetensors",
+    "model-00001-of-00002.safetensors","model-00002-of-00002.safetensors",
     "model.safetensors.index.json","preprocessor_config.json","tokenizer.json",
     "tokenizer_config.json","video_preprocessor_config.json","vocab.json",
 )
@@ -250,7 +249,7 @@ def validate_training_lock(rows):
         raise ValueError("训练模型清单不完整。")
     names=set()
     for group,repo,rev,name,size,sha in rows:
-        if ((group,repo,rev)!=("qwen-original",TRAIN_REPO,TRAIN_REV)
+        if ((group,repo,rev)!=("qwen4-original",TRAIN_REPO,TRAIN_REV)
                 or name not in TRAIN_FILES or name in names or type(size) is not int or size<=0
                 or len(sha) not in (40,64) or any(c not in "0123456789abcdef" for c in sha)
                 or (name.endswith(".safetensors") and len(sha)!=64)):
@@ -260,38 +259,11 @@ def validate_training_lock(rows):
 
 
 def training_weights(models,offline=False):
-    lock=models/".qwen-training-lock.json"
-    if lock.exists():
-        return validate_training_lock(json.loads(lock.read_text(encoding="utf-8")))
-    if offline:
-        raise ValueError("缺少原始 Qwen 训练权重清单。")
-    from huggingface_hub import HfApi
-    for attempt in range(4):
-        print(f"从官方获取固定训练模型清单（{attempt+1}/4）；不使用镜像提供的校验摘要。",flush=True)
-        try:
-            info=HfApi(endpoint="https://huggingface.co").model_info(
-                TRAIN_REPO,revision=TRAIN_REV,files_metadata=True,token=False,timeout=25)
-            break
-        except (OSError,ValueError) as exc:
-            if attempt==3: raise
-            print(f"获取清单失败：{exc}；稍后自动重试。",flush=True)
-            time.sleep(2**attempt)
-    if info.sha!=TRAIN_REV:
-        raise ValueError("训练权重来源版本不匹配。")
-    rows=[]
-    for f in info.siblings:
-        if f.rfilename not in TRAIN_FILES:
-            continue
-        sha=f.lfs.sha256 if f.lfs else f.blob_id
-        rows.append(["qwen-original",TRAIN_REPO,TRAIN_REV,f.rfilename,f.size,sha])
-    validate_training_lock(rows)
-    tmp=lock.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows,indent=2),encoding="utf-8")
-    tmp.replace(lock)
-    return rows
+    # Separate 4B lock and folder. Never load the previous 8B cached manifest.
+    return validate_training_lock(json.loads((ROOT/"vision-training.lock.json").read_text(encoding="utf-8")))
 
 
-def weights_for(models,quality=True,training=True,offline=False):
+def weights_for(models,quality=True,training=False,offline=False):
     rows=json.loads((ROOT/"models.lock.json").read_text(encoding="utf-8"))
     if quality:
         rows.extend(json.loads((ROOT/"quality.lock.json").read_text(encoding="utf-8")))
@@ -392,12 +364,15 @@ def prepare_group(models,rows,label,offline=False,*,queue):
                      size,sha,offline,health=queue.health,catalog=queue.catalog)
         queue.task(key,action,size)
 
-def prepare(models,quality=True,training=True,offline=False):
+def prepare(models,quality=True,training=False,offline=False):
     models.mkdir(parents=True,exist_ok=True)
     queue=DownloadQueue(models,offline)
     # No old success marker can represent the current integrity recheck.
     for marker in (".full-ready",".quality-ready",".training-ready"):
         (models/marker).unlink(missing_ok=True)
+    print("默认视觉模型：Qwen3-VL-4B Q4_K_M。保留旧 2B/8B 文件及断点，不再下载它们。",flush=True)
+    if not training:
+        print("本次只准备编辑所需资源，不下载原始训练权重。",flush=True)
     prepare_group(models,weights_for(models,quality,False,offline),"推理模型",offline,queue=queue)
     print("\n[本地视觉运行时]",flush=True)
     queue.task("runtime/llama.cpp",lambda:install_runtime(models,offline,health=queue.health))
@@ -407,7 +382,7 @@ def prepare(models,quality=True,training=True,offline=False):
         def training_tasks():
             rows=training_weights(models,offline)
             prepare_group(models,rows,"训练模型",offline,queue=queue)
-        queue.task("training/官方固定版本清单",training_tasks)
+        queue.task("training/4B 固定版本清单",training_tasks)
     if not offline:
         queue.retry()
     queue.finish()
@@ -421,8 +396,8 @@ def prepare(models,quality=True,training=True,offline=False):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--models",type=Path,default=ROOT/"models")
-    ap.add_argument("--quality",action="store_true",help="额外安装 SDXL 和 Qwen3-VL 8B")
-    ap.add_argument("--training",action="store_true",help="准备原始 Qwen Safetensors")
+    ap.add_argument("--quality",action="store_true",help="额外安装 SDXL（视觉模型已默认使用 4B）")
+    ap.add_argument("--training",action="store_true",help="额外准备原始 Qwen 4B Safetensors（仅明确需要视觉训练时使用）")
     ap.add_argument("--offline",action="store_true",help="只校验已有文件和已缓存的运行包")
     a=ap.parse_args()
     models=a.models.resolve();models.mkdir(parents=True,exist_ok=True)

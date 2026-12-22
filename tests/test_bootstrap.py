@@ -79,7 +79,7 @@ class ProvisionTests(unittest.TestCase):
         blob=hashlib.sha1(f"blob {len(PAYLOAD)}\0".encode()+PAYLOAD).hexdigest()
         self.assertTrue(assets.check(self.dst,len(PAYLOAD),blob))
     def test_training_lock_requires_all_pinned_files(self):
-        rows=[["qwen-original",assets.TRAIN_REPO,assets.TRAIN_REV,name,123,"1"*64]
+        rows=[["qwen4-original",assets.TRAIN_REPO,assets.TRAIN_REV,name,123,"1"*64]
               for name in assets.TRAIN_FILES]
         self.assertEqual(assets.validate_training_lock(rows),rows)
         with self.assertRaises(ValueError):
@@ -92,13 +92,18 @@ class ProvisionTests(unittest.TestCase):
             self.assertEqual(bootstrap.backend(),"cuda")
         with patch.object(bootstrap,"nvidia_present",return_value=False),patch.object(bootstrap.platform,"system",return_value="Darwin"),patch.object(bootstrap.platform,"machine",return_value="arm64"):
             self.assertEqual(bootstrap.backend(),"mps")
-    def test_one_entry_prepares_both_inference_and_training(self):
+    def test_default_prepares_inference_only(self):
         with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies") as deps,patch.object(bootstrap,"assets_module") as asset:
             bootstrap.main(["--prepare-only","--offline"])
             deps.assert_called_once_with("cpu",True)
-            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=True,offline=True)
+            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=False,offline=True)
             with bootstrap.startup_lock(self.root/".bootstrap/startup.lock"):
                 pass
+
+    def test_explicit_training_assets_requests_new_training_manifest(self):
+        with patch.dict(os.environ),patch.object(bootstrap,"configure_storage"),patch.object(bootstrap,"TOOLS",self.root/".bootstrap"),patch.object(bootstrap,"ROOT",self.root),patch.object(bootstrap,"backend",return_value="cpu"),patch.object(bootstrap,"install_dependencies"),patch.object(bootstrap,"assets_module") as asset:
+            bootstrap.main(["--prepare-only","--offline","--training-assets"])
+            asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=True,training=True,offline=True)
 
 if __name__=="__main__":
     unittest.main()

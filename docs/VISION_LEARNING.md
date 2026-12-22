@@ -1,6 +1,6 @@
 # 理解模型学习（候选实现，尚未验收）
 
-本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；V0.1.2 统一启动器自动准备至 models/qwen-original（固定 8B Instruct 提交），沿用 requirements-quality.txt。现共用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，按本地权重大小与实时资源尝试 CUDA、MPS 或 CPU，不自动换较小模型。真实模型兼容性仍未验收。
+本阶段在原有 SDXL UNet LoRA 之外增加 Qwen3-VL 理解模型监督微调入口。原 GGUF 推理链及工作台不变；训练候选不会自动挂载。训练需要本地原始 Qwen3-VL Instruct Safetensors 模型目录，而非 GGUF；V0.1.7 默认不自动准备原始权重。4B 原始权重固定于 Qwen 官方提交 ebb281ec70b05090aa6165b016eac8ec08e71b17，下载到 models/qwen4-original，沿用 requirements-quality.txt。已下载的 8B 权重和断点保留在原目录，不混用。只有确认需要视觉训练时，才可用 Windows 项目 .venv 中的 Python 执行 `scripts/bootstrap.py --training-assets --prepare-only`（Mac 可执行 `bash scripts/start-mac.sh --training-assets --prepare-only`），补齐约 8.89 GB 原始 4B 权重。6GB 显存的实际训练方案尚未通过验证，因此不建议为首次试用提前下载。现共用[统一自适应训练调度](ADAPTIVE_TRAINING.md)，按本地权重大小与实时资源尝试 CUDA、MPS 或 CPU，不自动换较小模型。真实模型兼容性仍未验收。
 
 ## 数据与命令
 
@@ -8,7 +8,7 @@
 
 示例（从仓库根目录执行）：
 
-    python -m zhengdao.vision_learning --base models/qwen-original --manifest local-data/labels.jsonl --output models/adapters/vision-v1 --steps 100
+    python -m zhengdao.vision_learning --base models/qwen4-original --manifest local-data/labels.jsonl --output models/adapters/vision-v1 --steps 100
 
 续训加 --parent models/adapters/vision-v1，指定新输出目录。仅继承 LoRA 参数，重新初始化优化器，不是断点恢复。冻结原始模型，训练语言模型注意力投影的 LoRA；只对助手答案 token 计算损失。训练产物使用 Safetensors，附带数据清单哈希、权重哈希、训练参数和父目录，状态 candidate_unverified。严禁提交原片、清单或权重。
 
@@ -22,7 +22,7 @@
 
 训练前后对基础模型文件、数据清单、所有输入图片以及父 LoRA 文件做 SHA-256 校验。候选保存 adapter_config.json 和 adapter_model.safetensors 的指纹。父权重必须匹配基础模型及已记录的文件指纹；旧候选缺少指纹时拒绝续训。训练数据可更新，父权重不限制使用同一清单，但评估当前候选必须使用其训练时固定的留出清单。
 
-    python -m zhengdao.vision_validation --base models/qwen-original --manifest local-data/labels.jsonl --adapter models/adapters/vision-v1 --report local-data/vision-v1-eval.json
+    python -m zhengdao.vision_validation --base models/qwen4-original --manifest local-data/labels.jsonl --adapter models/adapters/vision-v1 --report local-data/vision-v1-eval.json
 
 相同留出样本分别运行原始模型与适配器模型（贪心生成，不随机采样）。保留 vision_eval.py 的助手 token 损失对比，另记录生成回答 JSON 格式、规划操作准确性、复核三项布尔值准确性及评分绝对误差。默认每任务至少 20 条、两组；所有候选 JSON 合法、两类任务控制字段不退步且至少一类进步才通过结构化初筛。不评定自由文本语义、照片修复效果或统计显著性；即使初筛通过也不自动启用权重。报告保存在本地。
 

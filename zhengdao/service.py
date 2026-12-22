@@ -7,7 +7,7 @@ from .hardware import probe, schedule
 from .local_engines import ManagedVision
 from .personal import Personal
 from .quality import Editor
-from .xl import XL, XL_FILES, VISION_FILES
+from .xl import XL, XL_FILES, VISION_FILES, VISION_GROUP
 
 
 class Studio:
@@ -16,7 +16,7 @@ class Studio:
         models = Path(models)
         binary = models/"runtime"/("llama-server.exe" if sys.platform == "win32" else "llama-server")
         gen = models/"sdxl"
-        vision = [models/"qwen8"/name for name in VISION_FILES]
+        vision = [models/VISION_GROUP/name for name in VISION_FILES]
         self.editor = None
         self.adapter = adapter
         self.adapter_mode = adapter_mode or ('experimental' if adapter else 'base')
@@ -52,7 +52,7 @@ class Studio:
             fmt = req.get("format", "png")
             return handler.send(200, encode(item.result, fmt), "image/png" if fmt == "png" else "image/jpeg")
         if not self.editor:
-            raise ValueError("未安装 Qwen3-VL 8B 和 SDXL 专用修补模型，请重新双击统一启动程序准备资源。")
+            raise ValueError("未安装 Qwen3-VL 4B 和 SDXL 专用修补模型，请重新双击统一启动程序准备资源。")
         store.forget()
         if handler.server.diffusion:
             handler.server.diffusion.release()
@@ -71,6 +71,6 @@ class Studio:
         outcome = self.editor.run(frame, req["prompt"], mask, padding=req.get("padding"), reference=ref,
                                   feather=req.get("feather", 0), match=req.get("match") is True)
         outcome.report.update(hardware=status["hardware"], lora=bool(self.adapter), adapter_mode=self.adapter_mode,
-                              model="SDXL inpainting 0.1", vision="Qwen3-VL-8B Q4_K_M")
+                              model="SDXL inpainting 0.1", vision="Qwen3-VL-4B Q4_K_M")
         return handler.data({"ticket": store.remember(outcome), "report": outcome.report})
 

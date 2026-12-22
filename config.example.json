@@ -10,7 +10,7 @@
     "loras": []
   },
   "vision": {
-    "model": "qwen3-vl:2b"
+    "model": "qwen3-vl:4b"
   },
   "local_generation": {
     "device": "auto",
@@ -22,3 +22,4 @@
     "negative": "watermark, text overlay, cutout, oversaturated, seam, illustration"
   }
 }
+

@@ -274,6 +274,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description="正道的光 AI 统一准备及启动")
     parser.add_argument("--offline",action="store_true",help="仅验证本地资源，不联网")
     parser.add_argument("--prepare-only",action="store_true",help="准备环境和资产后退出（诊断/测试）")
+    parser.add_argument("--training-assets",action="store_true",help="额外下载 4B 原始视觉训练权重（约 8.89 GB，非编辑必需）")
     args,serve_args=parser.parse_known_args(argv)
     print(f"正道的光 AI V{__version__}",flush=True)
     TOOLS.mkdir(exist_ok=True)
@@ -288,7 +289,7 @@ def main(argv=None):
         install_dependencies(kind,args.offline)
         if kind=="cpu":
             print("未发现可用 CUDA / Metal；基础功能和 CPU 候选训练可用性取决于内存，高质量推理当前仍需 CUDA/MPS。",flush=True)
-        assets_module().prepare(models,quality=True,training=True,offline=args.offline)
+        assets_module().prepare(models,quality=True,training=args.training_assets,offline=args.offline)
     if args.prepare_only:
         return
     env=os.environ.copy()

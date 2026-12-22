@@ -18,8 +18,8 @@ MODELSCOPE_REPOS = {
     "stable-diffusion-v1-5/stable-diffusion-inpainting": "benjamin-paine/stable-diffusion-v1-5-inpainting",
     "diffusers/stable-diffusion-xl-1.0-inpainting-0.1": "AI-ModelScope/stable-diffusion-xl-1.0-inpainting-0.1",
     "Qwen/Qwen3-VL-2B-Instruct-GGUF": "Qwen/Qwen3-VL-2B-Instruct-GGUF",
-    "Qwen/Qwen3-VL-8B-Instruct-GGUF": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
-    "Qwen/Qwen3-VL-8B-Instruct": "Qwen/Qwen3-VL-8B-Instruct",
+    "Qwen/Qwen3-VL-4B-Instruct-GGUF": "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+    "Qwen/Qwen3-VL-4B-Instruct": "Qwen/Qwen3-VL-4B-Instruct",
 }
 
 class PreparationIncomplete(RuntimeError):
@@ -61,7 +61,7 @@ class ModelScopeCatalog:
             print(f"检查魔搭 ModelScope 可用文件清单：{repo}",flush=True)
             endpoint=f"https://modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true"
             try:
-                with open_url(urllib.request.Request(endpoint,headers={"User-Agent":"ZhengdaoAI/0.1.5"}),timeout=12) as response:
+                with open_url(urllib.request.Request(endpoint,headers={"User-Agent":"ZhengdaoAI/0.1.7"}),timeout=12) as response:
                     data=json.loads(response.read(4*1024*1024+1))
                 files=data["Data"]["Files"]
                 self.cache[repo]={f["Path"]:(f.get("Size"),str(f.get("Sha256","")).lower())

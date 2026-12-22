@@ -186,7 +186,8 @@ $('accept').onclick=()=>work('正在本机保存已认可样本…',async()=>{
 function showQuality(q){
  const h=q?.hardware;
  const device=h?[h.name,'可用内存 '+h.free_ram+'/'+h.total_ram+' GiB',h.free_vram==null?'':'空闲显存 '+h.free_vram+'/'+h.total_vram+' GiB'].filter(Boolean).join(' · ')+'。':'';
- $('qualityStatus').textContent=device+(q?.ready?'Qwen3-VL 8B + SDXL'+(q.lora?' + LoRA':'')+' · '+q.policy:q?.message||'高质量模式不可用。');
+ $('qualityStatus').textContent=device+(q?.ready?'Qwen3-VL 4B + SDXL'+(q.lora?' + LoRA':'')+' · '+q.policy:q?.message||'高质量模式不可用。');
 }
 fetch('/api/status').then(r=>r.json()).then(v=>{engines=v;showQuality(v.quality);$('engines').textContent='配置：LaMa '+(v.lama?'已配置':'未配置')+'；生成引擎 '+(v.generation==='comfy'?'ComfyUI':v.generation==='sd15'?'本地 SD 1.5': '未安装')+'；视觉理解 '+(v.vision?'已配置':'未配置')+'。';controls();}).catch(()=>state('无法读取本地状态。'));
 modeState();controls();
+

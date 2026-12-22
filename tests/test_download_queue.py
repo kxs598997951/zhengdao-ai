@@ -125,7 +125,7 @@ class QueueTests(unittest.TestCase):
 
     def test_modelscope_requires_both_size_and_original_hash(self):
         catalog=ModelScopeCatalog()
-        repo="Qwen/Qwen3-VL-8B-Instruct-GGUF"
+        repo="Qwen/Qwen3-VL-4B-Instruct-GGUF"
         name="weights.gguf"
         sha="1"*64
         catalog.cache[repo]={name:(123,sha)}

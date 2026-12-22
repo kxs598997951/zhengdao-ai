@@ -1,12 +1,12 @@
 # 高质量 AI 编辑
 
-本分支新增「高质量 AI 编辑」。原有「应用编辑」保留快速修补、LaMa、SD 1.5、仿制和外接 ComfyUI。高质量按钮只连接本机的 Qwen3-VL 8B 与 SDXL Inpainting。模型缺失、资源不足或加载失败时报告错误，不自动换模型。
+本分支新增「高质量 AI 编辑」。原有「应用编辑」保留快速修补、LaMa、SD 1.5、仿制和外接 ComfyUI。高质量按钮只连接本机的 Qwen3-VL 4B 与 SDXL Inpainting。模型缺失、资源不足或加载失败时报告错误，不自动换模型。
 
 ## 启动
 
 V0.1.2 起不再有独立高质量启动器。Windows 双击「启动正道的光AI.cmd」，Apple Silicon 双击「启动正道的光AI.command」。所有依赖、基础模型、高质量模型、训练原始权重由同一个安装器准备，并进行实际硬件张量测试和文件校验。首次需要联网并建议预留至少 50 GiB；驱动、网络等系统级故障会向用户报告。详细步骤和限制见 [统一部署](DEPLOY.md)。
 
-模型清单见 [quality.lock.json](../quality.lock.json)。[Qwen3-VL-8B Instruct GGUF](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) 使用 Q4_K_M 和 Q8_0 视觉投影，遵循 Apache 2.0。[SDXL Inpainting 0.1](https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1) 使用 FP16 专用九通道权重，使用和分发请遵循模型页的 OpenRAIL++ 许可。保留原有 SD 1.5 检查器。独立 SDXL 管线没有相同的检查器。
+模型清单见 [models.lock.json](../models.lock.json)（视觉）和 [quality.lock.json](../quality.lock.json)（SDXL）。[Qwen3-VL-4B Instruct GGUF](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF) 使用 Q4_K_M 和 Q8_0 视觉投影，遵循 Apache 2.0。[SDXL Inpainting 0.1](https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1) 使用 FP16 专用九通道权重，使用和分发请遵循模型页的 OpenRAIL++ 许可。保留原有 SD 1.5 检查器。独立 SDXL 管线没有相同的检查器。
 
 ## 选择与复核
 
@@ -42,5 +42,5 @@ python -m unittest discover -s tests -v
 python tests/check_quality_browser.py
 ```
 
-浏览器测试需要 Node、Playwright 和 Chromium，可通过 CHROME_BIN 指定浏览器。测试使用合成图和可控的视觉、生成替身来检查交互、重试、下载和认可保存。单元测试使用随机初始化的小型九通道 UNet 在 CPU 上执行真实 LoRA 梯度更新、保存和重新加载。该结果只验证训练机制。完整 8B 和 SDXL 权重的中文理解、视觉质量、速度、峰值显存、Windows NVIDIA 及 Mac MPS 尚待实机验收。
+浏览器测试需要 Node、Playwright 和 Chromium，可通过 CHROME_BIN 指定浏览器。测试使用合成图和可控的视觉、生成替身来检查交互、重试、下载和认可保存。单元测试使用随机初始化的小型九通道 UNet 在 CPU 上执行真实 LoRA 梯度更新、保存和重新加载。该结果只验证训练机制。完整 4B 和 SDXL 权重的中文理解、视觉质量、速度、峰值显存、Windows NVIDIA 及 Mac MPS 尚待实机验收。
 

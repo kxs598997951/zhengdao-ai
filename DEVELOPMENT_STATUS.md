@@ -390,3 +390,7 @@
 ## V0.1.8-dev.99
 - zd99_reg 恢复原版test_download_sources.py、test_environment_reuse.py、dependency_check.py、probe-python.py及四个requirements清单，8个Git blob逐一核对dev98一致。下载源8项通过（4.057秒），环境复用8项通过（0.019秒）。真实本地HTTP 503/断线/续传及文件校验；安装命令和硬件模拟。
 - Xvfb全恢复范围实际220项（219通过、1跳过、0失败，23.960秒），DeprecationWarning作为错误、ResourceWarning全部显示，未见警告。96/99常规测试文件，95个完整通过；剩download_queue、model_switch、pipeline未恢复，test_training缺依赖跳过。仅版本与记录更新，生产逻辑未改。正式启动链及真实模型未验证，阶段10未关闭。
+
+## V0.1.8-dev.100
+- zd100_reg 恢复test_download_queue.py、test_model_switch.py及三个模型锁定清单，五个Git blob与dev99完全一致；下载队列首次10项中2项因清单未恢复而报错，补齐后10项通过（0.530秒），模型切换3项通过（0.033秒）。原98/99历史测试文件已纳入回归，97个完整通过，training缺依赖跳过。旧test_pipeline.py未执行，含旧浏览器HTTP桥接、CLI、真实LaMa等测试，不宣称通过。
+- 从旧pipeline提取直接core验证，新增test_native_core_pipeline.py，6项通过（5.361秒），真实6048×4032处理、仿制、分割、扩图、像素保护及原尺寸导出；扩图引擎为模拟。Xvfb最终实际239项（238通过、1跳过、0失败，28.834秒），未见两类警告。正式desktop.main真实服务启动链及真实模型仍未验证，阶段10未关闭。未修改生产逻辑，新增测试和版本记录。

@@ -21,7 +21,7 @@ from . import __version__, versioned_html
 from .core import Frame, encode, interpret, load_image, load_mask, perform, png, select_box
 from .engines import Comfy, Lama, Vision
 from .service import Studio
-from .xl import VISION_FILES, VISION_GROUP
+from .deployment import vision_paths
 from .local_engines import LocalDiffusion, ManagedVision, SD_SAFETENSORS, decode_plan
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -194,7 +194,7 @@ def setup(args):
     comfy=Comfy(args.comfy,cfg) if args.comfy else None
     diffusion=LocalDiffusion(sd_path,cfg["local_generation"]) if (args.local_diffusion or all((sd_path/f).is_file() for f in ("model_index.json",*SD_SAFETENSORS))) and not comfy else None
     binary=models/"runtime"/("llama-server.exe" if sys.platform=="win32" else "llama-server")
-    qwen_model,qwen_mm=(models/VISION_GROUP/name for name in VISION_FILES)
+    qwen_model,qwen_mm=vision_paths(models)
     vision=(Vision(args.ollama,cfg["vision"]["model"]) if getattr(args,"ollama",None) else
             ManagedVision(binary,qwen_model,qwen_mm) if all(x.is_file() for x in (binary,qwen_model,qwen_mm)) else None)
     return (Lama(lama_path) if args.lama or lama_path.is_file() else None,comfy,diffusion,vision)

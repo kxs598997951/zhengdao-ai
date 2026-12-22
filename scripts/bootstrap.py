@@ -289,7 +289,13 @@ def main(argv=None):
         install_dependencies(kind,args.offline)
         if kind=="cpu":
             print("未发现可用 CUDA / Metal；基础功能和 CPU 候选训练可用性取决于内存，高质量推理当前仍需 CUDA/MPS。",flush=True)
-        assets_module().prepare(models,quality=True,training=args.training_assets,offline=args.offline)
+        from zhengdao.deployment import choose
+        raw = subprocess.check_output([PY, "-c", "import json; from zhengdao.hardware import probe; print(json.dumps(probe().status()))"], cwd=ROOT, text=True, encoding="utf-8")
+        profile = choose(json.loads(raw.strip().splitlines()[-1]))
+        print("下载前资源评估（尚未实测推理）：",json.dumps(profile,ensure_ascii=False),flush=True)
+        if args.training_assets:
+            raise ValueError("训练资产暂不自动准备：需独立完成训练兼容性评估。")
+        assets_module().prepare(models,quality=profile["sdxl"],training=False,offline=args.offline,profile=profile)
     if args.prepare_only:
         return
     env=os.environ.copy()

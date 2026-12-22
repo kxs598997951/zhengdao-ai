@@ -263,8 +263,11 @@ def training_weights(models,offline=False):
     return validate_training_lock(json.loads((ROOT/"vision-training.lock.json").read_text(encoding="utf-8")))
 
 
-def weights_for(models,quality=True,training=False,offline=False):
+def weights_for(models,quality=True,training=False,offline=False,profile=None):
     rows=json.loads((ROOT/"models.lock.json").read_text(encoding="utf-8"))
+    if profile is not None and profile["vision"] != "qwen4":
+        rows = [r for r in rows if r[0] != "qwen4"]
+        rows.extend(r for r in json.loads((ROOT/"vision-alternatives.lock.json").read_text(encoding="utf-8")) if r[0] == profile["vision"])
     if quality:
         rows.extend(json.loads((ROOT/"quality.lock.json").read_text(encoding="utf-8")))
     if training:
@@ -364,16 +367,16 @@ def prepare_group(models,rows,label,offline=False,*,queue):
                      size,sha,offline,health=queue.health,catalog=queue.catalog)
         queue.task(key,action,size)
 
-def prepare(models,quality=True,training=False,offline=False):
+def prepare(models,quality=True,training=False,offline=False,profile=None):
     models.mkdir(parents=True,exist_ok=True)
     queue=DownloadQueue(models,offline)
     # No old success marker can represent the current integrity recheck.
     for marker in (".full-ready",".quality-ready",".training-ready"):
         (models/marker).unlink(missing_ok=True)
-    print("默认视觉模型：Qwen3-VL-4B Q4_K_M。保留旧 2B/8B 文件及断点，不再下载它们。",flush=True)
+    print(f"本次视觉模型：{profile['vision'] if profile else 'qwen4'}；SDXL：{quality}。保留其他模型及断点。",flush=True)
     if not training:
         print("本次只准备编辑所需资源，不下载原始训练权重。",flush=True)
-    prepare_group(models,weights_for(models,quality,False,offline),"推理模型",offline,queue=queue)
+    prepare_group(models,weights_for(models,quality,False,offline,profile=profile),"推理模型",offline,queue=queue)
     print("\n[本地视觉运行时]",flush=True)
     queue.task("runtime/llama.cpp",lambda:install_runtime(models,offline,health=queue.health))
     if training:
@@ -391,6 +394,11 @@ def prepare(models,quality=True,training=False,offline=False):
         (models/".quality-ready").write_text(RELEASE+"\n")
     if training:
         (models/".training-ready").write_text(TRAIN_REV+"\n")
+    if profile is not None:
+        target = models/".deployment.json"
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(target)
     print("模型及运行时资源已校验。",flush=True)
 
 def main():

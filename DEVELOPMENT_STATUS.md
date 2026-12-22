@@ -16,3 +16,8 @@
 - 任务2：SDXL 首次使用完整工作尺寸，确认内存不足后在全新子进程中重试卸载策略，再尝试紧凑尺寸。非资源错误直接报告，不静默重试；异常退出无明确资源证据也不自动降级。
 - 本地执行 python -m unittest discover -s tests -v（仅 xl_retry helper 和测试的隔离目录）：3 项通过。Git blob SHA helper 6ce92886e05730d29006da0cd727e286dba1a019，test 0d1bb893b2e0c2495756747bab202ba7cda028fd。
 - 未验证实际 SDXL 子进程、GPU 资源峰值及图像质量。量化、磁盘权重卸载仍未实现；任务1真实训练仍待验证。当前容器无 diffusers/peft。
+
+## V0.1.8-dev.12
+- 任务2：增加实验性 CUDA UNet 磁盘卸载路径，在紧凑尺寸前尝试，其他组件 CPU 卸载；独立子进程临时目录存放权重映射，退出后清理，不改模型原文件。磁盘空间预检按 UNet 文件大小加 1 GiB 余量。
+- 本地隔离目录执行 python -m unittest discover -s tests -v，仅 xl_disk 磁盘预算测试 1 项通过。实际测试文件 Git blob SHA：helper 99fc8164ae1618098698d872d341d63f7b016865，test 31c803c98871059272efda7a4f94f619f882593e。更新后的 retry 测试尚未执行。
+- 当前环境无 accelerate/diffusers，真实卸载 hook、CUDA/LoRA 兼容性未验证。该实现仍需先加载 FP16 pipeline，不能解决初始加载峰值；磁盘策略不保证更低显存。量化未实现。任务1真实训练仍待验证。main 不变。

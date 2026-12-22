@@ -8,6 +8,8 @@ class StageError(ValueError):
 
 
 def resource_failure(exc):
+    if isinstance(exc, StageError):
+        return exc.resource
     if isinstance(exc, MemoryError) or type(exc).__name__ == 'OutOfMemoryError':
         return True
     if not isinstance(exc, RuntimeError):
@@ -19,7 +21,7 @@ def resource_failure(exc):
 
 def retry_stage(run):
     failures = []
-    for mode in ('full', 'offload', 'compact'):
+    for mode in ('full', 'offload', 'disk', 'compact'):
         try:
             return run(mode)
         except StageError as exc:

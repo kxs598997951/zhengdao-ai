@@ -11,7 +11,7 @@ class RetryTest(unittest.TestCase):
                 raise StageError('OOM', resource=True)
             return 42
         self.assertEqual(retry_stage(run), 42)
-        self.assertEqual(seen, ['full', 'offload', 'compact'])
+        self.assertEqual(seen, ['full', 'offload', 'disk', 'compact'])
 
     def test_nonresource_error(self):
         seen = []

@@ -7,7 +7,8 @@ from PIL import Image
 
 from .hardware import schedule, probe
 from .image_budget import canvas_size
-from .xl_retry import retry_stage
+from .xl_retry import retry_stage, StageError
+from .xl_disk import check_space, install_hooks
 
 XL_FILES = ("model_index.json", "scheduler/scheduler_config.json",
             "text_encoder/model.fp16.safetensors", "text_encoder_2/model.fp16.safetensors",
@@ -54,13 +55,20 @@ class XL:
             raise ValueError("模型子进程返回了无效图像。")
         return result
 
-    def _generate_local(self, rgb, mask, prompt, negative, seed, mode='full'):
+    def _generate_local(self, rgb, mask, prompt, negative, seed, mode='full', offload_dir=None):
         self.policies = []
 
         def sample(policy):
             import torch
             from diffusers import StableDiffusionXLInpaintPipeline
             resources = probe()
+            if mode == 'disk':
+                if resources.device != 'cuda' or offload_dir is None:
+                    raise StageError('磁盘卸载当前仅支持 CUDA 子进程。', resource=True)
+                try:
+                    check_space(self.path, Path(offload_dir).parent)
+                except RuntimeError as exc:
+                    raise StageError(str(exc), resource=True) from exc
             compact = mode == 'compact'
             image, matte, crop = model_inputs(rgb, mask, compact=compact)
             self.policies.append(f"{policy}:{image.width}x{image.height}")
@@ -75,7 +83,9 @@ class XL:
                                        weight_name="pytorch_lora_weights.safetensors")
             pipe.enable_vae_tiling()
             pipe.enable_vae_slicing()
-            if policy == "model":
+            if mode == "disk":
+                install_hooks(pipe, offload_dir, torch.device("cuda:0"))
+            elif policy == "model":
                 pipe.enable_model_cpu_offload()
             elif policy == "sequential":
                 pipe.enable_sequential_cpu_offload()
@@ -94,9 +104,11 @@ class XL:
                 out = Image.fromarray(np.rint(result.clip(0, 1)*255).astype(np.uint8)).crop(crop)
                 return np.asarray(out.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.LANCZOS))
             finally:
-                pipe.maybe_free_model_hooks()
+                if mode != 'disk':
+                    pipe.maybe_free_model_hooks()
+                # Disk mappings are released on worker exit, before parent cleanup.
 
-        if mode not in ('full', 'offload', 'compact'):
+        if mode not in ('full', 'offload', 'disk', 'compact'):
             raise ValueError('Invalid SDXL retry mode')
         return sample(schedule(probe(), retry=mode != 'full'))
 

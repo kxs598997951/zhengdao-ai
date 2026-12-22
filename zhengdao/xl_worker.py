@@ -14,7 +14,7 @@ def main(root):
         engine = XL(req['path'], req.get('adapter'))
         rgb = np.load(root/'rgb.npy', allow_pickle=False, mmap_mode='r')
         mask = np.load(root/'mask.npy', allow_pickle=False, mmap_mode='r')
-        result = engine._generate_local(rgb, mask, req['prompt'], req['negative'], req['seed'], req.get('mode','full'))
+        result = engine._generate_local(rgb, mask, req['prompt'], req['negative'], req['seed'], req.get('mode','full'), root/'offload')
         np.save(root/'result.npy', result, allow_pickle=False)
         report = {'ok': True, 'policies': engine.policies}
     except Exception as exc:

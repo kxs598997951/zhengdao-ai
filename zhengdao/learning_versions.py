@@ -26,6 +26,8 @@ class Versions:
         if adapter is None:
             target = state['history'][-1] if rollback and state['history'] else version
             if target is not None:
+                if target not in state["versions"]:
+                    raise ValueError("模型版本尚未审批")
                 adapter = Path(state['versions'][target]['adapter'])
         if adapter is not None:
             reg.base = Path(read_json(adapter/'training.json')['base'])

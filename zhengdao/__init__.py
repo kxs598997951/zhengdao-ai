@@ -1,6 +1,6 @@
 """Shared application version for the local editor and HTTP API."""
 
-__version__ = "0.1.8-dev.63"
+__version__ = "0.1.8-dev.64"
 
 
 def versioned_html(body: bytes) -> bytes:

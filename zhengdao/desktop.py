@@ -175,21 +175,18 @@ def main():
     args=parser.parse_args()
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
         parser.error('候选视觉模型必须同时指定基础权重与适配器。')
-    vision_worker = None
-    if args.experimental_vision_adapter:
-        from .adapter_chat import CandidateVision
-        vision_worker = CandidateVision(args.experimental_vision_base, args.experimental_vision_adapter)
+    override = (args.experimental_vision_base, args.experimental_vision_adapter) if args.experimental_vision_adapter else None
     predictor = None
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2
         predictor = LocalSAM2(args.experimental_sam2, args.sam2_config, args.sam2_device)
-    from .registry_binding import resolve_generation
-    adapter, args.personal_dir = resolve_generation(args.personal_dir, args.models, vision_worker is not None)
+    from .inference_binding import selection
+    selected = selection(args.models, args.personal_dir, vision_override=override)
     root=tk.Tk()
-    if vision_worker is not None:
+    if override is not None:
         root.title("正道的光 AI — 未验收视觉候选")
-    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base", predictor=predictor, vision_worker=vision_worker))
-    if vision_worker is not None:
+    Desktop(root,Studio(args.models,predictor=predictor,**selected))
+    if override is not None:
         root.title("正道的光 AI — 未验收视觉候选")
     root.mainloop()
 

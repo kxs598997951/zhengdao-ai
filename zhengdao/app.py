@@ -229,12 +229,10 @@ def main(argv=None):
         if args.cmd=="serve":
             if not 1024<=args.port<=65535:
                 raise ValueError("端口须在 1024–65535 之间。")
-            from .model_registry import Registry
-            registry = Registry(args.registry or args.personal_dir/"generation_registry.json", Path(args.models)/"sdxl")
-            adapter = args.adapter if args.adapter else registry.current()
-            adapter_mode = "experimental" if args.adapter else "approved" if adapter else "base"
+            from .inference_binding import selection
+            selected = selection(args.models, args.personal_dir, generation_registry=args.registry, generation_override=args.adapter)
             with Server(("127.0.0.1",args.port),Handler) as server:
-                server.studio=Studio(args.models,args.personal_dir,adapter,adapter_mode=adapter_mode)
+                server.studio=Studio(args.models,**selected)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V{__version__}：{url}",flush=True)

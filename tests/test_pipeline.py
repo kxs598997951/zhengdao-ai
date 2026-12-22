@@ -77,7 +77,7 @@ class Core(unittest.TestCase):
             load_image(png(np.zeros((15,15,4),np.uint8)))
 
     def test_chinese_and_no_overwrite(self):
-        self.assertEqual(interpret("去掉草坪上的纸屑，保留人物")["mode"],"lama")
+        self.assertIsNone(interpret("去掉草坪上的纸屑，保留人物")["mode"])
         self.assertIsNone(interpret("保留人物，先去掉杂物再扩图")["mode"])
         with tempfile.TemporaryDirectory() as d:
             src=Path(d)/"source.png"; src.write_bytes(png(self.img)); mask=Path(d)/"mask.png"; mask.write_bytes(png(self.mask.astype(np.uint8)*255))

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
+from .intent import interpret
 
 MAX_PIXELS = 45_000_000
 MAX_SIDE = 16384
@@ -202,21 +203,3 @@ def perform(frame, mode, mask=None, *, offset=None, padding=None, feather=0, mat
     result[sl]=compose(rgb[sl],candidate,mask[sl],feather=feather,match=match and mode in {"fill","lama","outpaint"})
     return Frame(result,frame.icc)
 
-
-def interpret(text):
-    """Predictable Chinese command routing; never turns prose into a larger mask."""
-    text=text.strip()
-    if not text or len(text)>1000:
-        raise ValueError("请输入 1–1000 字的修图指令。")
-    protect=any(w in text for w in ("不动","保留","保护","保持","不改"))
-    rules=((("扩图","扩展","画布","扩展画面"),"outpaint"),
-           (("仿制","图章","取样"),"clone"),
-           (("填充","补上","替换","加上","生成"),"fill"),
-           (("消除","去除","移除","擦掉","去掉","抹掉","修复"),"lama"))
-    # Do not silently choose when the sentence explicitly asks for different actions.
-    lead=text
-    for fence in ("，不要","，不动","，保留","，保护","，保持","，不改","。不要","；不要"):
-        lead=lead.split(fence,1)[0]
-    hits=[mode for words,mode in rules if any(w in lead for w in words)]
-    mode=hits[0] if len(hits)==1 else None
-    return {"mode":mode,"prompt":text,"protect":protect,"requires_review":True}

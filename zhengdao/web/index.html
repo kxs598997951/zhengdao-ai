@@ -11,7 +11,7 @@
 <section><h2>3. 生成与导出</h2><label>编辑方式<select id="mode"><option value="remove">快速修补（OpenCV，非生成式）</option><option value="lama">智能物体消除（LaMa）</option><option value="clone">仿制图章</option><option value="fill">生成式填充</option><option value="outpaint">生成式扩图</option><option value="extend-edge">扩图占位（边缘延展，非生成式）</option></select></label>
 <div class="padding" id="padding" hidden><label>左<input id="l" type="number" value="0" min="0" max="4096"></label><label>上<input id="t" type="number" value="0" min="0" max="4096"></label><label>右<input id="r" type="number" value="256" min="0" max="4096"></label><label>下<input id="b" type="number" value="0" min="0" max="4096"></label></div>
 <label>中文修图指令<textarea id="prompt" maxlength="1000" placeholder="例如：去掉地上的纸屑，保留人物和原有光线"></textarea></label>
-<div class="tools"><button type="button" id="interpret">解析指令</button><button type="button" id="vision">看图理解中文指令</button></div><small id="description" aria-live="polite"></small>
+<div class="tools"><button type="button" id="interpret">检查指令</button><button type="button" id="vision">看图理解中文指令</button></div><small id="description" aria-live="polite"></small>
 <label>内侧羽化（原图像素）<input id="feather" type="number" value="0" min="0" max="48"></label>
 <label class="tick"><input id="match" type="checkbox" checked> 生成区域参考周边色彩</label>
 <label>格式<select id="fmt"><option value="png">PNG（非编辑区像素不变）</option><option value="jpg">JPG（原尺寸，有损）</option></select></label>

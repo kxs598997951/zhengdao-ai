@@ -19,8 +19,8 @@ const url=process.env.ZD_URL||'http://127.0.0.1:8765/';
   await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('已生成主体遮罩'));
   await p.locator('#prompt').fill('去掉红色物体，保留原背景');
   await p.locator('#interpret').click();
-  await p.waitForFunction(()=>document.querySelector('#mode').value==='lama');
-  assert.match(await p.locator('#description').textContent(),/LaMa/);
+  await p.waitForFunction(()=>document.querySelector('#description').textContent.includes('未获得视觉模型'));
+  await p.locator('#mode').selectOption('lama');
   await p.locator('#go').click();
   await p.locator('#download').waitFor({state:'visible',timeout:90000});
   const get=async name=>{const event=p.waitForEvent('download');await p.locator('#download').click();await (await event).saveAs(name);};
@@ -31,6 +31,6 @@ const url=process.env.ZD_URL||'http://127.0.0.1:8765/';
   await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('480 × 260'));
   await get(process.env.ZD_BROWSER_EXTENDED);
   assert.deepEqual(net,[]);assert.deepEqual(errs,[]);
-  console.log('PASS browser: file input, GrabCut box gesture, Chinese routing, real LaMa, PNG download, comparison, expansion, no external requests');
+  console.log('PASS browser: file input, GrabCut box gesture, manual operation, real LaMa, PNG download, comparison, expansion, no external requests');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

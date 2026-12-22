@@ -20,6 +20,7 @@ from PIL import Image
 from . import __version__, versioned_html
 from .core import Frame, encode, interpret, load_image, load_mask, perform, png, select_box
 from .engines import Comfy, Lama, Vision
+from .intent import resolve_intent
 from .service import Studio
 from .deployment import vision_paths
 from .local_engines import LocalDiffusion, ManagedVision, SD_SAFETENSORS, decode_plan
@@ -144,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             if req.get("use_vision") is True:
                 if not self.server.vision:
                     raise ValueError("未配置本地图像理解服务。")
-                plan.update(self.vision_plan(load_image(b64(req["image"])),plan["prompt"],plan["mode"]))
+                plan=resolve_intent(plan["prompt"],load_image(b64(req["image"])),self.vision_plan)
             return self.data(plan)
         frame=load_image(b64(req["image"]))
         h,w=frame.rgb.shape[:2]

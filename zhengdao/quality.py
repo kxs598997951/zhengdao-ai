@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .core import Frame, bounds, checked_mask, compose, expand, interpret
+from .core import Frame, bounds, checked_mask, compose, expand
+from .intent import validate_instruction
 
 PLAN = {"operation": ["remove", "fill", "outpaint", "unclear"], "scene": str,
         "protect": str, "shadow": str, "prompt": str, "negative": str}
@@ -104,7 +105,7 @@ class Editor:
         self.generator = generator
 
     def run(self, frame, instruction, mask=None, *, padding=None, reference=None, feather=0, match=True):
-        instruction = interpret(instruction)["prompt"]
+        instruction = validate_instruction(instruction)
         if type(feather) is not int or not 0 <= feather <= 48:
             raise ValueError("内侧羽化须为 0–48 像素。")
         original = thumbnail(frame.rgb)

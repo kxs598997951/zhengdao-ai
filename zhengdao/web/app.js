@@ -121,9 +121,9 @@ $('toggle').onclick=()=>show($('result').hidden);
 function parsePrompt(use_vision){
  return work('正在理解指令…',async()=>{
   const r=await request('/api/interpret',{prompt:$('prompt').value,use_vision,...(use_vision?{image:source}:{})});const p=await r.json();
-  const mode=p.mode||p.model_mode;
+  const mode=p.source==='vision'?p.model_mode:null;
   prepared=use_vision&&p.generation_prompt?{prompt:$('prompt').value,mode:p.model_mode,text:p.generation_prompt}:null;
-  $('description').textContent=(mode?'建议：'+modes[mode]+'。':'没有识别到单一操作。')+' 遮罩仍由你确认。'+(p.description?'\n'+p.description:'');
+  $('description').textContent=(mode?'建议：'+modes[mode]+'。':'未获得视觉模型的明确操作建议，请看图理解或手动选择。')+' 遮罩仍由你确认。'+(p.description?'\n'+p.description:'');
   if(mode){$('mode').value=mode;modeState();}
   state('不会自动执行或改变选区。');
  });

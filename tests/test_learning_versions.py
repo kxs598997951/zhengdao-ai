@@ -15,7 +15,7 @@ class VersionsTest(unittest.TestCase):
             registry=Mock(); versions.registry=Mock(return_value=registry)
             report=root/'report.json'; report.write_text('{"kind":"vision","screen_passed":false}')
             req=dict(name='one',kind='vision',report=str(report),version='v1',reviewer='human',notes='checked')
-            self.assertFalse(versions.dispatch('report',req)['screen_passed'])
+            self.assertFalse(versions.dispatch('report',req)['report']['screen_passed'])
             versions.dispatch('approve',req)
             registry.approve.assert_called_once_with('v1',jobs.root/'one'/'output'/'vision',report,'human','checked')
             self.assertTrue(versions.dispatch('activate',req)['restart_required'])

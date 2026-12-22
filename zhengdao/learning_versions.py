@@ -44,7 +44,8 @@ class Versions:
                 data = json.loads(report.read_text(encoding='utf-8'))
                 if data.get('kind') != kind:
                     raise ValueError('评估报告类型不匹配')
-                return data
+                from .report_view import summary
+                return dict(report=data,summary=summary(data))
             self.registry(kind,adapter).approve(req['version'],adapter,report,req['reviewer'],req['notes'])
         elif action == 'activate':
             self.registry(kind,version=req['version']).activate(req['version'])

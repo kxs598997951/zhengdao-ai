@@ -11,6 +11,7 @@ from .adaptive_training import vision_footprint, run_adaptive
 from .checkpoint import Checkpoint, checkpoint_path, seed_step
 from .replay import snapshot, require_history
 from .training_schedule import epoch_indices
+from .semantic_tasks import TASKS, task_spec, validate_answer, validate_image_count
 
 
 def load_dataset(manifest):
@@ -18,28 +19,20 @@ def load_dataset(manifest):
     root = manifest.resolve().parent
     rows = {"train": [], "holdout": []}
     owners = {}
-    from .quality import PLAN, JUDGE
     for line in manifest.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         r = json.loads(line)
         split, group, task = r["split"], r["group"], r["task"]
         if (split not in rows or not isinstance(group, str) or not group.strip()
-                or task not in ("plan", "review") or r.get("reviewed") is not True
+                or not isinstance(task, str) or task not in TASKS or r.get("reviewed") is not True
                 or not isinstance(r["question"], str) or not r["question"].strip()):
-            raise ValueError("需要人工复核的规划/复核标签、明确分组及训练/留出划分。")
-        fields = PLAN if task == "plan" else JUDGE
-        answer = r["answer"]
-        if not isinstance(answer, dict) or answer.keys() != fields.keys():
-            raise ValueError("标签字段与工作台 JSON 规范不一致。")
-        for k, kind in fields.items():
-            v = answer[k]
-            valid = (v in kind if isinstance(kind, list) else type(v) is kind)
-            if not valid or (kind is int and not 0 <= v <= 100):
-                raise ValueError("非法标签：" + k)
+            raise ValueError("需要人工复核的视觉任务标签、明确分组及训练/留出划分。")
+        validate_answer(task_spec(task).fields, r["answer"])
         items = r["images"]
-        if not isinstance(items, list) or len(items) not in ((3, 4) if task == "plan" else (5,)):
-            raise ValueError("图像顺序/数量必须与现有工作台一致。")
+        if not isinstance(items, list):
+            raise ValueError("图像清单必须为列表。")
+        validate_image_count(task, len(items))
         keys = ["group:" + group]
         for item in items:
             p = (root / item["path"]).resolve(strict=True)
@@ -59,14 +52,13 @@ def load_dataset(manifest):
 
 
 def messages(row, include_answer=False):
-    from .quality import PLANNER, REVIEWER
     content = [{"type": "text", "text": row["question"]}]
     for item in row["images"]:
         with Image.open(item["path"]) as im:
             photo = ImageOps.exif_transpose(im).convert("RGB")
             photo.thumbnail((768, 768), Image.Resampling.LANCZOS)
         content.extend([{"type": "text", "text": item["label"]}, {"type": "image", "image": photo}])
-    result = [{"role": "system", "content": PLANNER if row["task"] == "plan" else REVIEWER},
+    result = [{"role": "system", "content": task_spec(row["task"]).system},
               {"role": "user", "content": content}]
     if include_answer:
         result.append({"role": "assistant", "content": json.dumps(row["answer"], ensure_ascii=False)})

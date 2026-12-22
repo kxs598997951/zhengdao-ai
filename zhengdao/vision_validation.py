@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from .semantic_tasks import TASKS, task_spec, validate_answer
 
 
 def sha256(path):
@@ -46,22 +47,14 @@ def verify_candidate(adapter, base, data=None):
 
 
 def score_reply(row, reply):
-    from .quality import PLAN, JUDGE
-    fields = PLAN if row["task"] == "plan" else JUDGE
+    spec = task_spec(row["task"])
     try:
-        value = json.loads(reply)
+        value = validate_answer(spec.fields, json.loads(reply))
+        valid = True
     except (ValueError, TypeError):
         value = None
-    valid = isinstance(value, dict) and value.keys() == fields.keys()
-    if valid:
-        for key, kind in fields.items():
-            v = value[key]
-            valid &= (v in kind if isinstance(kind, list) else type(v) is kind)
-            if type(v) is int:
-                valid &= 0 <= v <= 100
-            if type(v) is str:
-                valid &= len(v) <= 512
-    keys = ("operation",) if row["task"] == "plan" else ("intent", "shadow_ok", "seam_ok")
+        valid = False
+    keys = spec.controls
     exact = {k: bool(valid and value[k] == row["answer"][k]) for k in keys}
     score_error = abs(value["score"] - row["answer"]["score"]) if valid and row["task"] == "review" else None
     return {"schema_ok": bool(valid), "control_exact": exact,
@@ -75,7 +68,8 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
                 "baseline": score_reply(row, a), "candidate": score_reply(row, b)}
                for i, (row, a, b) in enumerate(zip(rows, baseline, candidate))]
     summary = {}
-    for task in ("plan", "review"):
+    # Keep the original plan/review coverage requirement; include any added task present.
+    for task in (name for name in TASKS if name in ("plan", "review") or any(d["task"] == name for d in details)):
         part = [d for d in details if d["task"] == task]
         entry = {"samples": len(part), "groups": len({d["group"] for d in part})}
         for side in ("baseline", "candidate"):

@@ -41,8 +41,10 @@ class Registry:
 
     def inspect_candidate(self, adapter, report):
         adapter, report = Path(adapter).resolve(), Path(report).resolve()
+        from .approval_gate import primary_for
+        primary = primary_for(adapter, report, 'generation')
         meta = read_json(adapter/'training.json')
-        result = read_json(report)
+        result = read_json(primary)
         weight = fingerprint(adapter/WEIGHT)
         require_training_weight(meta, weight)
         if meta.get('status') != 'candidate_unverified' or meta.get('base_snapshot') != tree_snapshot(self.base):
@@ -52,7 +54,7 @@ class Registry:
                 or result.get('samples', 0) < 20 or result.get('semantic_review_required') is not True):
             raise ValueError('Candidate lacks a passing bound reconstruction report')
         return dict(adapter=str(adapter), report=str(report), weight=weight,
-                    training_hash=fingerprint(adapter/'training.json'), report_hash=fingerprint(report))
+                    training_hash=fingerprint(adapter/'training.json'), report_hash=fingerprint(report), primary_hash=fingerprint(primary))
 
     def approve(self, version, adapter, report, reviewer, notes):
         if not all(isinstance(x, str) and x.strip() for x in (version, reviewer, notes)):

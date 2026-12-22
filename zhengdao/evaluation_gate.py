@@ -56,7 +56,7 @@ def evaluate(snapshot, corpus, root, kind, adapter, primary_report, judge, revie
 
 
 def approve_evaluated(registry, version, adapter, report, reviewer, notes):
-    """Explicit opt-in strict approval path; legacy registry API is unchanged."""
+    """Explicit approval using the comprehensive report."""
     report = Path(report)
     result = json.loads(report.read_text(encoding='utf-8'))
     adapter = Path(adapter)
@@ -71,4 +71,4 @@ def approve_evaluated(registry, version, adapter, report, reviewer, notes):
             or binding['primary'] != fingerprint(primary)
             or any(fingerprint(adapter/n) != sha for n, sha in binding['weights'].items())):
         raise ValueError('Comprehensive evaluation not passed or changed')
-    registry.approve(version, adapter, primary, reviewer, notes)
+    registry.approve(version, adapter, report, reviewer, notes)

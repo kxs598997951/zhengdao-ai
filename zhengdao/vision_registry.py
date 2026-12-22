@@ -8,10 +8,12 @@ from .vision_validation import base_snapshot, adapter_snapshot, verify_candidate
 class VisionRegistry(Registry):
     def inspect_candidate(self, adapter, report):
         adapter, report = Path(adapter).resolve(), Path(report).resolve()
+        from .approval_gate import primary_for
+        primary = primary_for(adapter, report, 'vision')
         base = base_snapshot(self.base)
         meta = verify_candidate(adapter, base)
         weights = adapter_snapshot(adapter)
-        result = read_json(report)
+        result = read_json(primary)
         if (meta.get('status') != 'candidate_unverified'
                 or not meta.get('data_snapshot')
                 or result.get('base_snapshot') != base
@@ -24,7 +26,7 @@ class VisionRegistry(Registry):
                 or result.get('minimum_per_task', 0) < 20):
             raise ValueError('Vision candidate lacks a bound passing evaluation')
         return dict(adapter=str(adapter), report=str(report), weight=weights,
-                    training_hash=fingerprint(adapter/'training.json'), report_hash=fingerprint(report))
+                    training_hash=fingerprint(adapter/'training.json'), report_hash=fingerprint(report), primary_hash=fingerprint(primary))
 
 
 class ModelVersions:

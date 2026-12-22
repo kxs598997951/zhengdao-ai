@@ -28,3 +28,37 @@ def require_history(parent, current):
         raise ValueError('Frozen holdout changed')
     if not set(parent['train']).issubset(current['train']):
         raise ValueError('Historical training samples missing; replay is required')
+
+
+def require_corrected_history(parent, current, root):
+    """Permit only audited, field-scoped replacements; never remove unrelated history."""
+    root=Path(root).resolve()
+    ledger=root/'corrections.json'
+    if not ledger.exists():
+        return require_history(parent,current)
+    edges={}
+    for entry in json.loads(ledger.read_text(encoding='utf-8')):
+        before,after=entry['before'],entry['after']
+        mutable={'answer','model_id','review_revision'}
+        if ({k:v for k,v in before.items() if k not in mutable} != {k:v for k,v in after.items() if k not in mutable}
+                or before.get('split')!='train' or before.get('reviewed') is not True
+                or not before.get('task','').startswith('photo_field_') or before['answer']==after['answer']):
+            raise ValueError('Invalid supervision correction')
+        field=before['task'].removeprefix('photo_field_')
+        if any(set(r['answer'])!={field} or not isinstance(r['answer'][field],str) for r in (before,after)):
+            raise ValueError('Invalid correction field')
+        def identifier(row):
+            row=dict(row,images=[dict(i,path=str((root/i['path']).resolve())) for i in row['images']])
+            return snapshot({'train':[row]},root)['train'][0]
+        a,b=identifier(before),identifier(after)
+        if a in edges and edges[a]!=b: raise ValueError('Conflicting correction history')
+        edges[a]=b
+    if not isinstance(parent,dict) or set(parent)!={'train','holdout'}:
+        raise ValueError('Invalid parent replay manifest')
+    expected=set(current['train'])
+    for old in parent['train']:
+        seen=set()
+        while old not in expected and old in edges and old not in seen:
+            seen.add(old); old=edges[old]
+        if old not in expected: raise ValueError('Historical training samples missing')
+    require_history({'train':[], 'holdout':parent['holdout']},current)

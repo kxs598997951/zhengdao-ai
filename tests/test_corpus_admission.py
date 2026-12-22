@@ -30,9 +30,23 @@ class Admission(unittest.TestCase):
         self.review([r for r in listing(self.db,self.batch,'v1')['items'] if r['digest']==d],{'tags':'山水'})
         b=self.root/'b'; self.assertEqual(prepare(self.db,b,self.a,variants=1)['new_reviewed_fields'],1)
         self.assertTrue((b/'vision/dataset.jsonl').read_bytes().startswith((self.a/'vision/dataset.jsonl').read_bytes()))
-    def test_conflict_blocks(self):
+    def test_correction_replaces(self):
         d=next(d for d,p in self.meta['photos'].items() if p['split']=='train' and p['labels'])
         self.review([r for r in listing(self.db,self.batch,'v1')['items'] if r['digest']==d],{'primary':'人像'})
         b=self.root/'b'
-        with self.assertRaisesRegex(ValueError,'新视觉训练谱系'): prepare(self.db,b,self.a,variants=1)
-        self.assertFalse(b.exists())
+        self.assertEqual(prepare(self.db,b,self.a,variants=1)['corrected_fields'],1)
+        from zhengdao.replay import snapshot, require_corrected_history
+        def snap(folder):
+            root=folder/'vision'; rows={'train':[],'holdout':[]}
+            for line in (root/'dataset.jsonl').read_text().splitlines():
+                r=json.loads(line)
+                for i in r['images']: i['path']=str(root/i['path'])
+                rows[r['split']].append(r)
+            return snapshot(rows,root)
+        old,new=snap(self.a),snap(b)
+        require_corrected_history(old,new,b/'vision')
+        self.assertEqual(old['holdout'],new['holdout'])
+        self.assertEqual(len(old['train']),len(new['train']))
+        self.assertNotEqual(old['train'],new['train'])
+        with self.assertRaises(ValueError): require_corrected_history(old,dict(new,train=[]),b/'vision')
+        self.assertEqual(json.loads((b/'vision/corrections.json').read_text())[0]['after']['answer'],{'primary':'人像'})

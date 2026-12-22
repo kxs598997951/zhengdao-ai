@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 from .adaptive_training import vision_footprint, run_adaptive
 from .checkpoint import Checkpoint, checkpoint_path, seed_step
-from .replay import snapshot, require_history
+from .replay import snapshot, require_corrected_history
 from .training_schedule import epoch_indices
 from .accumulation import windows, updates
 from .semantic_tasks import TASKS, task_spec, validate_task_answer, validate_image_count
@@ -192,7 +192,7 @@ def train_attempt(args, rows, plan):
     history = snapshot(rows, args.manifest.resolve().parent)
     if args.parent:
         parent_meta = verify_candidate(args.parent, base_files)
-        require_history(parent_meta.get("replay_snapshot"), history)
+        require_corrected_history(parent_meta.get("replay_snapshot"), history, args.manifest.resolve().parent)
         if args.steps < len(rows["train"]):
             raise ValueError("续训必须至少覆盖全部历史和新增训练样本一轮。")
         parent_files = adapter_snapshot(args.parent)

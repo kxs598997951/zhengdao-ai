@@ -40,7 +40,7 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
         else: (stage/'vision'/'images').mkdir(parents=True)
         records = dict(old['photos']) if old else {}
         candidates, skipped = {}, []
-        additions = {}
+        additions, corrections = {}, {}
         rows=db.execute('''SELECT p.digest,p.source,r.model_id,r.revision,r.answer,r.fields
             FROM photos p LEFT JOIN label_reviews r ON p.digest=r.digest
             AND r.rowid=(SELECT max(s.rowid) FROM label_reviews s WHERE s.digest=p.digest)
@@ -53,8 +53,11 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
                 labels={k:answer[k] for k in fields}
             if d in records:
                 prior=records[d]['labels']
-                if any(k in prior and prior[k]!=v for k,v in labels.items()):
-                    raise ValueError('历史标签已纠正：需要新视觉训练谱系，禁止继续使用冲突监督：'+d)
+                changed={k:v for k,v in labels.items() if k in prior and prior[k]!=v}
+                if changed:
+                    if records[d]['split']=='holdout':
+                        raise ValueError('冻结验证标签需要独立重新评估，不能自动替换：'+d)
+                    corrections[d]=dict(labels=changed,model_id=row['model_id'],revision=row['revision'])
                 extra={k:v for k,v in labels.items() if k not in prior}
                 if extra:
                     if records[d]['split']=='holdout':
@@ -83,7 +86,26 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
             for k,v in sorted(p['labels'].items()):
                 row=dict(split=split,group=group,task='photo_field_'+k,question='仅标注字段：'+k,images=[dict(path='images/'+d+'.png',label='原图')],answer={k:v},reviewed=True,source_digest=d,model_id=p['model_id'],review_revision=p['revision'])
                 stream.write(json.dumps(row,ensure_ascii=False)+'\n')
-        with (stage/'vision'/'dataset.jsonl').open('a',encoding='utf-8') as stream:
+        dataset=stage/'vision'/'dataset.jsonl'
+        ledger=stage/'vision'/'corrections.json'
+        if corrections:
+            history=json.loads(ledger.read_text(encoding='utf-8')) if ledger.exists() else []
+            rewritten=[]; seen=set()
+            for line in dataset.read_text(encoding='utf-8').splitlines():
+                row=json.loads(line); d=row.get('source_digest'); k=row['task'].removeprefix('photo_field_')
+                patch=corrections.get(d)
+                if patch and k in patch['labels']:
+                    if row['split']!='train' or (d,k) in seen or row['answer']!={k:records[d]['labels'][k]}:
+                        raise ValueError('历史监督记录不一致')
+                    new=dict(row,answer={k:patch['labels'][k]},model_id=patch['model_id'],review_revision=patch['revision'])
+                    history.append(dict(before=row,after=new)); seen.add((d,k)); row=new
+                rewritten.append(json.dumps(row,ensure_ascii=False))
+            if seen!={(d,k) for d,p in corrections.items() for k in p['labels']}:
+                raise ValueError('历史监督缺失')
+            dataset.write_text('\n'.join(rewritten)+'\n',encoding='utf-8')
+            ledger.write_text(json.dumps(history,ensure_ascii=False,indent=2),encoding='utf-8')
+            for d,p in corrections.items(): records[d]['labels'].update(p['labels'])
+        with dataset.open('a',encoding='utf-8') as stream:
             for d,p in additions.items():
                 record=records[d]
                 write_labels(stream,d,p,record['group'],record['split'])
@@ -105,4 +127,4 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3):
         (stage/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
         if output.exists(): raise ValueError('禁止覆盖旧快照')
         stage.rename(output)
-    return dict(photos=len(records),added=len(records)-len(old['photos'] if old else {}),new_reviewed_fields=sum(len(p['labels']) for p in additions.values()),skipped=skipped)
+    return dict(photos=len(records),added=len(records)-len(old['photos'] if old else {}),corrected_fields=sum(len(p['labels']) for p in corrections.values()),new_reviewed_fields=sum(len(p['labels']) for p in additions.values()),skipped=skipped)

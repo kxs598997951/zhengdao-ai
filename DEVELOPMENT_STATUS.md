@@ -46,3 +46,8 @@
 - 任务2：新增 FP16/INT8 配对输出质量初筛，编辑区 MAE 与 P95 误差、非编辑区逐像素一致性；初筛阈值 MAE<=5、P95<=15（暂定工程阈值，不代表视觉质量）。永不自动批准量化激活。仅基础模块，尚未接入批量真实模型评估。
 - 本轮真实执行：在 /mnt/data/quant17 运行 python -m unittest discover -s tests -v，3 tests OK，0.002s。合成8x8 RGB样本，覆盖小偏差、明显偏差、保护区变化、空遮罩。git hash-object: helper 9c29f4c77a943befef6bb13be37c55fb39105f4c，test 92b65dbe90190b29cc1053b67230c4b540546bd2。待核对提交 blob。
 - 更正：dev.10–16 历史测试通过声明缺少可核验执行记录，不能作为验收证据；需重跑。真实 SDXL/CUDA、完整回归、视觉质量和低资源训练仍未验证。main 不变。
+
+## V0.1.8-dev.18
+- 用户明确要求通用图像语义理解，不为特定物体写规则。移除定位提示中的特定物体示例及35%固定面积上限；根据实际编辑意图、保护内容和上下文复核，保留全图局部生成拒绝及无效几何检查。记录选区覆盖率。
+- 实际容器执行：cd /mnt/data/locator18 && python -m unittest discover -s tests -v，4 tests OK (0.003s)，OpenCV 4.13.0 / NumPy 2.3.5。git hash-object locator d8baa099a8f28d96399e8dec1dabce6ddf8102c1，test 1f218c87f0cf7aa6cfd911947680f3b8e8e75ab8。仅几何测试，未测试真实视觉模型。
+- 仍为多边形提议而非像素级分割；置信度80、坐标数量限制及同模型复核仍存在。整图调色未实现，扩图走已有独立路径。下一步开放词汇语义定位结合通用分割及保护区验证，不按类别定制。main 不变。

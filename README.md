@@ -36,3 +36,7 @@
 
 [部署和兼容性](docs/DEPLOY.md) · [架构及阶段记录](docs/ARCHITECTURE.md) · [测试证据](docs/VERIFICATION.md)
 
+
+## 强制研发约束
+
+所有研发必须遵守 [AGENTS.md](AGENTS.md)：开放词汇通用理解、真实持续训练、独立泛化验证；禁止物体类别特化及虚构验收。

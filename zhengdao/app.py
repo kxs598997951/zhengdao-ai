@@ -59,6 +59,7 @@ def file_arg(value):
 class Server(ThreadingHTTPServer):
     studio=None
     learning=None
+    jobs=None
     daemon_threads=True
     allow_reuse_address=True
 
@@ -92,6 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
             return self.data({"version":__version__,"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
+        if self.path=="/api/learning/job" and self.server.jobs:
+            return self.data(self.server.jobs.status())
         if self.path.startswith("/api/learning/thumbnail/") and self.server.learning:
             try:
                 return self.send(200,self.server.learning.thumbnail(self.path.rsplit("/",1)[-1]),"image/jpeg")
@@ -125,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
         if not GATE.acquire(blocking=False):
             return self.data({"error":"另一个任务正在处理，请稍后再试。"},429)
         try:
+            if self.server.jobs and self.server.jobs.busy():
+                return self.data({"error":"训练正在运行，请等待完成。"},429)
             self.dispatch(req)
         except (ValueError, KeyError, TypeError, OSError, cv2.error, Image.DecompressionBombError) as exc:
             self.data({"error":str(exc)[:400]},400)
@@ -145,6 +150,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/api/learning":
             if not self.server.learning:
                 raise ValueError("学习中心未配置")
+            if req["action"]=="train":
+                if not self.server.learning.database.is_file():
+                    raise ValueError("请先导入素材")
+                for engine in (self.server.diffusion,self.server.lama):
+                    if engine: engine.release()
+                return self.data(self.server.jobs.start(self.server.learning.database,req))
+            if req["action"]=="hardware":
+                from .hardware import probe_isolated
+                return self.data(probe_isolated().status())
+            if req["action"]=="job":
+                return self.data(self.server.jobs.status(req.get("name")))
             return self.data(self.server.learning.dispatch(req["action"],req))
         if self.path in QUALITY_ROUTES:
             if not self.server.studio:
@@ -245,6 +261,8 @@ def main(argv=None):
                 server.studio=Studio(args.models,**selected)
                 from .learning_center import LearningCenter
                 server.learning=LearningCenter(selected["data_dir"],vision if isinstance(vision,ManagedVision) else None)
+                from .learning_jobs import Jobs
+                server.jobs=Jobs(selected["data_dir"],args.models)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V{__version__}：{url}",flush=True)

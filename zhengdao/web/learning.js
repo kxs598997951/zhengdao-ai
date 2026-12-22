@@ -50,5 +50,18 @@
   bind('learnConfirm',async()=>{const changes=rows.map(({item,fields})=>({digest:item.digest,revision:item.revision,fields:Object.fromEntries(fields.filter(f=>f.check.checked).map(f=>[f.key,f.input.value]))})).filter(x=>Object.keys(x.fields).length);if(!changes.length)throw Error('请勾选需要确认的字段');await api('confirm',{...request(),changes});await list()});
   el('learnBatch').addEventListener('change',()=>{clear();models()});
   el('learnModel').addEventListener('change',clear);
+  async function pollJob(){
+    const res=await fetch('/api/learning/job');
+    if(!res.ok)throw Error('任务状态读取失败');
+    const j=await res.json();
+    el('jobState').textContent=({idle:'未启动',running:'训练进程运行中',failed:'训练失败',unknown:'历史状态待核对',candidate_unverified:'候选权重已发布，未验收'})[j.status]||j.status;
+    el('jobLog').textContent=j.log||'';
+    options('jobParent',[['','首次训练'],...j.jobs.map(n=>[n,n])]);
+    el('jobStart').disabled=j.status==='running';
+  }
+  bind('jobHardware',async()=>{const r=await api('hardware');status(r.name+' · RAM '+r.free_ram+'/'+r.total_ram+' GiB'+(r.free_vram==null?'':' · VRAM '+r.free_vram+'/'+r.total_vram+' GiB'))});
+  bind('jobStart',async()=>{await api('train',{name:el('jobName').value,vision_base:el('jobBase').value,epochs:Number(el('jobEpochs').value),previous:el('jobParent').value});await pollJob()});
+  setInterval(()=>pollJob().catch(e=>{el('jobState').textContent=e.message}),3000);
+  pollJob().catch(e=>{el('jobState').textContent=e.message});
   refresh().catch(e=>status(e.message));
 })();

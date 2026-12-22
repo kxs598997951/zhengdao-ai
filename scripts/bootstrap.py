@@ -270,12 +270,29 @@ def startup_lock(path):
                 fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
 
 
+def prepare_raw(offline, *, required=False):
+    """Keep ordinary photo editing available even if RAW setup fails."""
+    try:
+        if importlib.util.find_spec("rawpy") is None:
+            if offline or sys.prefix == sys.base_prefix:
+                raise RuntimeError("请联网使用项目启动器补齐 RAW 解码组件。")
+            print("正在为 CR3 等原图安装 RAW 解码组件 rawpy…", flush=True)
+            install_packages(
+                [PY, "-m", "pip", "install", "--only-binary=:all:", "--disable-pip-version-check", "--no-deps"],
+                ["rawpy==0.25.1"], [PYPI_MIRROR, PYPI] if mirrors_enabled() else [PYPI])
+        run([PY, "-c", "import rawpy; print('RAW ready:', rawpy.__version__)"])
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        if required:
+            raise
+        print(f"RAW 暂不可用，仍可打开普通照片。请查看 logs/bootstrap.log。原因：{exc}", flush=True)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="正道的光 AI 统一准备及启动")
     parser.add_argument("--offline",action="store_true",help="仅验证本地资源，不联网")
     parser.add_argument("--prepare-only",action="store_true",help="准备环境和资产后退出（诊断/测试）")
     parser.add_argument("--training-assets",action="store_true",help="额外下载 4B 原始视觉训练权重（约 8.89 GB，非编辑必需）")
-    parser.add_argument("--raw-support",action="store_true",help="可选安装 RAW 解码组件")
+    parser.add_argument("--raw-support",action="store_true",help="要求 RAW 解码组件检查成功，否则停止启动")
     parser.add_argument("--desktop",action="store_true",help="启动原生客户端（默认）")
     args,serve_args=parser.parse_known_args(argv)
     print(f"正道的光 AI V{__version__}",flush=True)
@@ -289,12 +306,7 @@ def main(argv=None):
         kind=backend()
         print("自动检测运行后端：",kind,flush=True)
         install_dependencies(kind,args.offline)
-        if args.raw_support:
-            if importlib.util.find_spec("rawpy") is None:
-                if args.offline or sys.prefix==sys.base_prefix:
-                    raise RuntimeError("RAW 组件未安装；请在项目虚拟环境联网准备。")
-                install_packages([PY,"-m","pip","install","--only-binary=:all:","--disable-pip-version-check"],["rawpy==0.25.1"],[PYPI_MIRROR,PYPI] if mirrors_enabled() else [PYPI])
-            run([PY,"-c","import rawpy; print(rawpy.__version__)"])
+        prepare_raw(args.offline, required=args.raw_support)
         if kind=="cpu":
             print("未发现可用 CUDA / Metal；基础功能和 CPU 候选训练可用性取决于内存，高质量推理当前仍需 CUDA/MPS。",flush=True)
         from zhengdao.deployment import choose

@@ -2,6 +2,10 @@
 
 发布入口：main；研发分支：feature/learning-core。以下为代码版本，不等于正式交付或完整模型验收。
 
+## V0.1.8-dev.109 — 原图导入
+- 启动自动检查 rawpy，仅联网项目虚拟环境补缺，默认失败不阻断普通照片。按文件头识别误标为 JPG 的 Canon CR3 及误标为 RAW 的 JPEG，未知格式给出中文提示，不改写原片。
+- Linux Python 3.12 下 test_bootstrap 和 test_raw_input 共 13 项通过（首次缺 seed-configs.json，补齐同提交文件后重跑）。实际导入 rawpy 0.25.1，另用 28,146,187 字节的 6000×4000 合成 JPEG 成功解码。RAW 路由、解码契约和安装分支使用模拟；未验证 Windows、用户原片或真实 CR3。无物件特化、训练或激活逻辑变更。下一步在 Windows 重试两张原图。
+
 ## V0.1.7（2026-12-22）
 
 - 普通看图与高质量规划/复核统一使用官方 Qwen3-VL-4B-Instruct GGUF（Q4_K_M + Q8_0 投影，约 2.95 GB），保留 SD1.5、LaMa、SDXL 及现有运行环境。默认安装不再下载 2B/8B 或原始训练模型，旧模型及未完成文件原样保留。

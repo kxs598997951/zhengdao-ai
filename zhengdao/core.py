@@ -35,10 +35,16 @@ def load_image(raw: bytes) -> Frame:
 def load_image_file(source) -> Frame:
     """Read a local path or file object directly, without base64 or a compressed byte copy."""
     if isinstance(source, (str, os.PathLike)):
-        from .raw_input import RAW_SUFFIXES, decode_raw
-        if Path(source).suffix.lower() in RAW_SUFFIXES:
+        from .raw_input import is_raw_file, decode_raw
+        if is_raw_file(source):
             return decode_raw(source)
-    with Image.open(source) as image:
+    try:
+        opened = Image.open(source)
+    except Image.UnidentifiedImageError as exc:
+        if isinstance(source, (str, os.PathLike)):
+            raise ValueError(f"无法识别「{Path(source).name}」的图像格式。请检查文件是否完整、后缀是否正确，或从原片重新导出 JPEG。") from exc
+        raise
+    with opened as image:
         check_size(*image.size)
         if image.format not in {"JPEG", "PNG", "WEBP", "TIFF"} or getattr(image, "n_frames", 1) != 1:
             raise ValueError("仅支持单帧 JPEG、PNG、WebP、TIFF。")

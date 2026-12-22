@@ -4,6 +4,16 @@ from pathlib import Path
 RAW_SUFFIXES = frozenset({".cr3", ".cr2", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"})
 
 
+def is_raw_file(path):
+    path = Path(path)
+    with path.open("rb") as stream:
+        header = stream.read(12)
+    if header.startswith(b"\xff\xd8\xff"):
+        return False
+    # Canon CR3 uses the ISO BMFF major brand "crx ". Trust it even under .jpg.
+    return header[4:12] == b"ftypcrx " or path.suffix.lower() in RAW_SUFFIXES
+
+
 def decode_raw(path, *, decoder=None):
     from .core import Frame, SRGB, check_size
     import numpy as np
@@ -11,7 +21,7 @@ def decode_raw(path, *, decoder=None):
         try:
             import rawpy as decoder
         except ImportError as exc:
-            raise ValueError("RAW 解码组件未安装；请使用 --raw-support 启动准备环境。") from exc
+            raise ValueError("RAW 解码组件不可用。请联网重新双击启动器，若仍失败请查看 logs/bootstrap.log。") from exc
     try:
         with decoder.imread(str(Path(path))) as raw:
             check_size(raw.sizes.width, raw.sizes.height)

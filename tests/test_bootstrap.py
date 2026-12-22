@@ -106,5 +106,26 @@ class ProvisionTests(unittest.TestCase):
             bootstrap.main(["--prepare-only","--offline","--training-assets"])
             asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=False,training=True,offline=True,profile={"vision":"qwen4","sdxl":False,"hardware":{"device":"cpu","total_ram":16,"free_ram":10},"verified":False})
 
+
+class RawSetup(unittest.TestCase):
+    def test_missing_in_venv(self):
+        with patch.object(bootstrap.sys, "prefix", "test-venv"), patch.object(bootstrap.importlib.util,"find_spec",return_value=None), patch.object(bootstrap,"install_packages") as install, patch.object(bootstrap,"run") as verify:
+            bootstrap.prepare_raw(False)
+            self.assertEqual(install.call_args.args[1], ["rawpy==0.25.1"])
+            verify.assert_called_once()
+
+    def test_reuse(self):
+        with patch.object(bootstrap.importlib.util,"find_spec",return_value=True), patch.object(bootstrap,"install_packages") as install, patch.object(bootstrap,"run") as verify:
+            bootstrap.prepare_raw(False)
+            install.assert_not_called()
+            verify.assert_called_once()
+
+    def test_offline(self):
+        with patch.object(bootstrap.importlib.util,"find_spec",return_value=None), patch.object(bootstrap,"install_packages") as install:
+            bootstrap.prepare_raw(True)
+            with self.assertRaises(RuntimeError):
+                bootstrap.prepare_raw(True, required=True)
+            install.assert_not_called()
+
 if __name__=="__main__":
     unittest.main()

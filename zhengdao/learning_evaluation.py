@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def evaluate_job(jobs, req):
+def evaluate_job(jobs, req, destination=None):
     from .learning_versions import Versions
     from .generalization import inventory
     from .external_inference import run
@@ -21,7 +21,7 @@ def evaluate_job(jobs, req):
     worker = ManagedVision(req['reviewer_binary'],req['reviewer_model'],req['reviewer_projection'])
     base = Path(config['vision_base']) if kind=='vision' else jobs.models/'sdxl'
     parent = config.get(kind+'_parent')
-    dest = folder/'evaluation'/kind
+    dest = Path(destination) if destination is not None else folder/'evaluation'/kind
     dest.mkdir(parents=True,exist_ok=False)
     primary = dest/'primary.json'
     if kind=='vision':

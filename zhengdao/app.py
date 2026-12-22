@@ -61,6 +61,7 @@ class Server(ThreadingHTTPServer):
     learning=None
     jobs=None
     versions=None
+    evaluations=None
     daemon_threads=True
     allow_reuse_address=True
 
@@ -94,6 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
             return self.data({"version":__version__,"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
+        if self.path=="/api/learning/evaluation" and self.server.evaluations:
+            return self.data(self.server.evaluations.status())
         if self.path=="/api/learning/job" and self.server.jobs:
             return self.data(self.server.jobs.status())
         if self.path.startswith("/api/learning/thumbnail/") and self.server.learning:
@@ -129,9 +132,9 @@ class Handler(BaseHTTPRequestHandler):
         if not GATE.acquire(blocking=False):
             return self.data({"error":"另一个任务正在处理，请稍后再试。"},429)
         try:
-            if self.server.jobs and self.server.jobs.busy():
+            if (self.server.jobs and self.server.jobs.busy()) or (self.server.evaluations and self.server.evaluations.busy()):
                 return self.data({"error":"训练正在运行，请等待完成。"},429)
-            if self.server.jobs and not (self.path=="/api/learning" and req.get('action') in ('train','resume')):
+            if self.server.jobs and not (self.path=="/api/learning" and req.get('action') in ('train','resume','evaluate','retry_evaluation')):
                 from .job_guard import lease
                 with lease(self.server.jobs.lock):
                     self.dispatch(req)
@@ -166,11 +169,10 @@ class Handler(BaseHTTPRequestHandler):
                 for engine in (self.server.diffusion,self.server.lama):
                     if engine: engine.release()
                 return self.data(self.server.jobs.resume(req["name"]))
-            if req["action"]=="evaluate":
-                from .learning_evaluation import evaluate_job
+            if req["action"] in ("evaluate","retry_evaluation"):
                 for engine in (self.server.diffusion,self.server.lama):
                     if engine: engine.release()
-                return self.data(evaluate_job(self.server.jobs,req))
+                return self.data(self.server.evaluations.start(req,retry=req['id'] if req['action']=='retry_evaluation' else None))
             if req["action"] in ("versions","report","approve","activate","rollback"):
                 return self.data(self.server.versions.dispatch(req["action"],req))
             if req["action"]=="hardware":
@@ -282,6 +284,8 @@ def main(argv=None):
                 server.jobs=Jobs(selected["data_dir"],args.models)
                 from .learning_versions import Versions
                 server.versions=Versions(selected["data_dir"],args.models,server.jobs)
+                from .evaluation_jobs import Evaluations
+                server.evaluations=Evaluations(server.jobs)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V{__version__}：{url}",flush=True)

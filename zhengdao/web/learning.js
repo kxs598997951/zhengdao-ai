@@ -72,7 +72,21 @@
     }
     el('versionDetails').textContent=JSON.stringify(data.report||data,null,2);
   }
-  bind('evalStart',async()=>{status('正在运行真实评估，等待实际结果；请勿关闭工作台。');const result=await api('evaluate',{...versionRequest(),external_root:el('evalRoot').value,cases:el('evalCases').value,reviewer_binary:el('evalBinary').value,reviewer_model:el('evalModel').value,reviewer_projection:el('evalProjection').value,reviewer_source:el('evalSource').value,evaluated_source:el('evalTargetSource').value});el('versionReport').value=result.report;showVersion(await api('report',versionRequest()));status(result.screen_passed?'评估筛选通过，仍需人工批准':'评估未通过，不得激活')});
+  let evalId=null;
+  async function pollEvaluation(){
+    const res=await fetch('/api/learning/evaluation');
+    if(!res.ok)throw Error('评估状态读取失败');
+    const data=await res.json();evalId=data.id;
+    el('evalState').textContent=({idle:'未启动',queued:'等待启动',running:'评估运行中',completed:'评估结束，仍需人工审批',failed:'评估失败',interrupted:'评估中断'})[data.status]||data.status;
+    el('evalLog').textContent=(data.log||'')+(data.error?'\n'+data.error:'');
+    el('evalRetry').disabled=!['failed','interrupted'].includes(data.status);
+    el('evalStart').disabled=['queued','running'].includes(data.status);
+    if(data.result?.report)el('versionReport').value=data.result.report;
+  }
+  bind('evalStart',async()=>{await api('evaluate',{...versionRequest(),external_root:el('evalRoot').value,cases:el('evalCases').value,reviewer_binary:el('evalBinary').value,reviewer_model:el('evalModel').value,reviewer_projection:el('evalProjection').value,reviewer_source:el('evalSource').value,evaluated_source:el('evalTargetSource').value});await pollEvaluation()});
+  bind('evalRetry',async()=>{await api('retry_evaluation',{id:evalId});await pollEvaluation()});
+  setInterval(()=>pollEvaluation().catch(e=>{el('evalState').textContent=e.message}),3000);
+  pollEvaluation().catch(e=>{el('evalState').textContent=e.message});
   bind('versionRead',async()=>showVersion(await api('report',versionRequest())));
   bind('versionRefresh',async()=>showVersion(await api('versions')));
   for(const [id,action] of [['versionApprove','approve'],['versionActivate','activate'],['versionRollback','rollback']]){

@@ -1,36 +1,67 @@
-import json
-import tempfile
-import unittest
+import json, tempfile, unittest
 from pathlib import Path
-from unittest.mock import patch
-from zhengdao.learning_run import commands, run
+import torch
+from zhengdao.learning_run import run, commands
+from zhengdao.learning_corpus import files
+from zhengdao.checkpoint import Checkpoint, fingerprint
+from zhengdao.accumulation import windows, updates
 
-
-class RunTest(unittest.TestCase):
+class Integration(unittest.TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); root=Path(t.name)
         self.c=root/'corpus'; self.m=root/'models'; self.v=root/'base'; self.o=root/'out'
         for p in (self.c/'vision',self.c/'generation'/'train'/'a',self.c/'generation'/'holdout'/'b',self.m/'sdxl'/'unet',self.v): p.mkdir(parents=True)
         for p in (self.c/'vision'/'dataset.jsonl',self.c/'generation'/'train'/'a'/'edit.json',self.c/'generation'/'holdout'/'b'/'edit.json',self.m/'sdxl'/'unet'/'a.fp16.safetensors',self.v/'config.json',self.v/'a.safetensors'): p.touch()
-        from zhengdao.learning_corpus import files
         (self.c/'manifest.json').write_text(json.dumps(dict(settings=dict(side=768),files=files(self.c))))
-    def test_commands(self):
-        v,g=commands(self.c,self.m,self.v,self.o,epochs=2,nf4=True)
-        self.assertIn('--nf4',v); self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--epochs')+1],'2')
-        self.assertNotIn('--nf4',commands(self.c,self.m,self.v,self.o)[0])
-    def test_sequential(self):
-        calls=[]
-        def runner(cmd,check):
-            calls.append(cmd[2]); p=Path(cmd[cmd.index('--output')+1]); p.mkdir()
-            (p/'training.json').write_text(json.dumps(dict(status='candidate_unverified',parameter_evidence={'changed':True})))
-        self.assertEqual(run(self.c,self.m,self.v,self.o,runner=runner)['status'],'candidate_unverified')
-        self.assertEqual(calls,['zhengdao.vision_learning','zhengdao.train'])
-    def test_failure_stops(self):
-        calls=[]
-        def runner(cmd,check):
-            calls.append(cmd); raise RuntimeError('resource failure')
-        with self.assertRaises(RuntimeError): run(self.c,self.m,self.v,self.o,runner=runner)
-        self.assertEqual(len(calls),1)
-    def test_mutation(self):
-        (self.c/'vision'/'dataset.jsonl').write_text('changed')
-        with self.assertRaises(ValueError): commands(self.c,self.m,self.v,self.o)
+        self.calls=[]
+    def runner(self,cmd,check):
+        self.calls.append(cmd[2]); p=Path(cmd[cmd.index('--output')+1]); p.mkdir()
+        vision=p.name=='vision'; w=p/('adapter_model.safetensors' if vision else 'pytorch_lora_weights.safetensors'); w.write_bytes(b'test candidate')
+        (p/'training.json').write_text(json.dumps(dict(status='candidate_unverified',parameter_evidence={'changed':True},**{('weights_sha256' if vision else 'adapter_sha256'):fingerprint(w)})))
+    def invoke(self,**kw): return run(self.c,self.m,self.v,self.o,**kw)
+    def interrupt(self):
+        def fail(cmd,check):
+            if cmd[2]=='zhengdao.train': raise RuntimeError('simulated interruption')
+            self.runner(cmd,check)
+        with self.assertRaises(RuntimeError): self.invoke(runner=fail)
+    def test_resume(self):
+        self.interrupt(); self.invoke(runner=self.runner,resume=True)
+        self.assertEqual(self.calls,['zhengdao.vision_learning','zhengdao.train'])
+    def test_corrupt_candidate(self):
+        self.interrupt(); (self.o/'vision'/'adapter_model.safetensors').write_bytes(b'bad')
+        with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True)
+        self.assertEqual(len(self.calls),1)
+    def test_changed_base(self):
+        self.interrupt(); (self.v/'a.safetensors').write_bytes(b'bad')
+        with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True)
+    def test_changed_corpus(self):
+        self.interrupt(); (self.c/'vision'/'dataset.jsonl').write_text('changed')
+        with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True)
+    def test_changed_settings(self):
+        self.interrupt()
+        with self.assertRaises(ValueError): self.invoke(runner=self.runner,resume=True,accumulation=8)
+    def test_mutation_between_stages(self):
+        def mutate(cmd,check):
+            self.runner(cmd,check)
+            (self.v/'a.safetensors').write_bytes(b'changed')
+        with self.assertRaises(ValueError): self.invoke(runner=mutate)
+        self.assertEqual(self.calls,['zhengdao.vision_learning'])
+    def test_resolution(self):
+        v,g=commands(self.c,self.m,self.v,self.o)
+        self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--accumulation')+1],'4')
+    def test_real_checkpoint(self):
+        torch.manual_seed(1); m=torch.nn.Linear(2,1); opt=torch.optim.AdamW(m.parameters()); cp=Checkpoint(self.o/'resume.safetensors',{'accumulation':4},2,1)
+        x=torch.ones(1,2); m(x).square().mean().backward(); opt.step(); cp.save(m,opt,[1.0]); expected=m(x).detach().clone()
+        m2=torch.nn.Linear(2,1); opt2=torch.optim.AdamW(m2.parameters()); self.assertEqual(cp.restore(m2,opt2),[1.0]); torch.testing.assert_close(m2(x),expected)
+        for model,optimizer in [(m,opt),(m2,opt2)]:
+            optimizer.zero_grad(); model(x).square().mean().backward(); optimizer.step()
+        torch.testing.assert_close(m(x),m2(x))
+        with self.assertRaises(ValueError): Checkpoint(cp.path,{'accumulation':8},2).restore(m2,opt2)
+    def test_accumulation(self):
+        self.assertEqual(list(windows(range(5),4)),[(0,1,2,3),(4,)])
+        self.assertEqual(updates(5,4),2)
+        torch.manual_seed(2); m=torch.nn.Linear(2,1); n=torch.nn.Linear(2,1); n.load_state_dict(m.state_dict()); x=torch.randn(5,2)
+        m(x).square().mean().backward()
+        for row in x: (n(row).square().mean()/5).backward()
+        for a,b in zip(m.parameters(),n.parameters()): torch.testing.assert_close(a.grad,b.grad)
+if __name__=='__main__': unittest.main()

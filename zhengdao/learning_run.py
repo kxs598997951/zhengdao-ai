@@ -1,6 +1,7 @@
 """Sequential local training entry point; preserve corpus resolution and model identity."""
 import json
 import os
+import tempfile
 from .checkpoint import tree_snapshot, fingerprint
 import subprocess
 import sys
@@ -48,9 +49,20 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
             raise ValueError('恢复任务配置或权重已变化')
     else:
         output.mkdir(parents=True,exist_ok=False)
-        with journal.open('x',encoding='utf-8') as f:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output, delete=False) as f:
+            tmp=Path(f.name)
             json.dump(identity,f,ensure_ascii=False); f.flush(); os.fsync(f.fileno())
+        try:
+            os.replace(tmp,journal)
+        finally:
+            tmp.unlink(missing_ok=True)
     for name,cmd in [('vision',v),('generation',g)]:
+        commands(corpus,models,vision_base,output,resume=True,**options)
+        if (fingerprint(Path(corpus)/'manifest.json')!=identity['corpus']
+                or tree_snapshot(vision_base)!=identity['vision']
+                or tree_snapshot(Path(models)/'sdxl')!=identity['generation']
+                or any(tree_snapshot(options[k])!=h for k,h in identity['parents'].items())):
+            raise ValueError('训练期间任务输入已变化')
         folder=output/name
         if not folder.exists():
             runner(cmd,check=True)

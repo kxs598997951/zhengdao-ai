@@ -177,3 +177,9 @@
 ## V0.1.8-dev.45
 - 阶段05补充：视觉自适应策略在常规CUDA策略耗尽时尝试通过内核检查的NF4，再考虑CPU；两训练器采用微批次梯度累积，尾批不丢失，检查点以优化器更新次数计；双任务入口保存任务指纹并支持显式恢复、校验已完成候选权重。默认累积4，可配置，未实现按硬件动态改变有效批次。
 - 实际容器仅测试 accumulation.py（blob 606054ac8e797baca2a447f7a53320268d4665c0）：尾批、更新计数、CPU真实梯度等价三项断言通过。完整训练器、NF4、任务恢复未运行验证。dev44模拟测试需要更新候选权重文件及指纹。量化策略切换后旧检查点身份可能不匹配，需后续处理；不允许静默覆盖。未做并发任务锁。main不变。
+
+## V0.1.8-dev.46 — 统一研发基线与阶段05回归
+- 核查 feature/learning-core 最新 dev45，旧 dev/v0.1-integration 与 feature/local-quality-editor 分别落后66、64次提交，均无独有提交，不重复合并。沿用已有通用架构、素材、监督、分割、训练、注册与编辑模块。main 不变。
+- learning_run 原子发布任务清单，并在每个训练阶段启动前复核语料、基础权重及父权重指纹，阻止阶段之间输入变化。新增可复跑阶段05测试，替换过时的 test_learning_run 测试。
+- 实际容器 /mnt/data/zd47 执行 python -m unittest discover -s tests -v，15项通过，0.868秒。真实 CPU PyTorch 小型网络及 Safetensors 检查点、模拟子进程和硬件资源；隔离目录 corpus/batch_corpus 为片段，非完整仓库。源码 blob fba6178fb56c5daf0b65532fe9d138b262109037；测试 blob ed725b09ba90b49f25887301e0f594b85790f7db、0d11f183e9bc208f806717db187cb7c4bf8c9811。CUDA、diffusers、peft、transformers、accelerate、bitsandbytes 不可用，真实模型及整库测试未执行。
+- 仍待：NF4与非量化检查点策略兼容、任务并发锁、未审核照片的重建训练准入、历史纠正标签谱系、独立语义验证、视觉注册及统一界面；不标记阶段05验收。无类别特化、无自动激活。

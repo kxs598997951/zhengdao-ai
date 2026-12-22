@@ -167,11 +167,18 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--models",type=Path,default=Path(__file__).resolve().parent.parent/"models")
     parser.add_argument("--personal-dir",type=Path,default=Path.home()/".zhengdao-ai")
+    parser.add_argument('--experimental-sam2', type=Path, help='本地可信 SAM2 checkpoint，仅实验测试')
+    parser.add_argument('--sam2-config', default='configs/sam2.1/sam2.1_hiera_l.yaml')
+    parser.add_argument('--sam2-device', choices=('cpu','cuda','mps'), default='cpu')
     args=parser.parse_args()
+    predictor = None
+    if args.experimental_sam2:
+        from .sam_runtime import LocalSAM2
+        predictor = LocalSAM2(args.experimental_sam2, args.sam2_config, args.sam2_device)
     from .model_registry import Registry
     adapter=Registry(args.personal_dir/"generation_registry.json",args.models/"sdxl").current()
     root=tk.Tk()
-    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base"))
+    Desktop(root,Studio(args.models,args.personal_dir,adapter,adapter_mode="approved" if adapter else "base", predictor=predictor))
     root.mainloop()
 
 

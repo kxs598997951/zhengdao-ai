@@ -12,7 +12,7 @@ from .deployment import active, vision_paths, VISION
 
 
 class Studio:
-    def __init__(self, models, data_dir, adapter=None, adapter_mode=None):
+    def __init__(self, models, data_dir, adapter=None, adapter_mode=None, predictor=None):
         self.personal = Personal(data_dir)
         models = Path(models)
         binary = models/"runtime"/("llama-server.exe" if sys.platform == "win32" else "llama-server")
@@ -25,7 +25,7 @@ class Studio:
         if adapter and not (Path(adapter)/"pytorch_lora_weights.safetensors").is_file():
             raise ValueError("未找到指定的 LoRA 适配器。")
         if self.profile["sdxl"] and all(x.is_file() for x in [binary, *vision, *(gen/name for name in XL_FILES)]):
-            self.editor = Editor(ManagedVision(binary, *vision), XL(gen, adapter))
+            self.editor = Editor(ManagedVision(binary, *vision), XL(gen, adapter), predictor=predictor)
 
     def status(self):
         state = {"ready": False, "lora": bool(self.adapter), "adapter_mode": self.adapter_mode}

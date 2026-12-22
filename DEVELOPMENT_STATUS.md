@@ -123,3 +123,7 @@
 - 通用像素分割接口：将语义定位多边形转换为连通区域、框与内部点，调用 SAM2 风格 predictor 输出原图尺寸掩码，选择有效候选并合并；接入 Editor/locator 可选 predictor，仍需原有语义复核，不在分割失败时静默回退。无类别特化。
 - 实际容器 /mnt/data/zd33 执行 python -m unittest discover -s tests -v，2项通过（0.011s）。git hash-object: segmentation.py a915b3b08a0fd531bf6c2855cc7905f8b7d1152e，test_segmentation.py dee8584733c14707915c25a206cffec721605a68。真实 NumPy/OpenCV，predictor 替身；未执行 SAM2 或 Editor 集成测试。
 - 尚未安装、加载或部署 SAM2 权重，默认仍为实验多边形定位；预测评分不能保证边界准确，框点提示可能遗漏细长、遮挡或多语义区域，原图大尺寸内存开销待测。权重推理接入、生成模型增量训练及独立语义验证本轮未修改。main 不变。
+
+## V0.1.8-dev.34
+- 新增本地 SAM2 checkpoint 延迟加载接口，接入 Studio 与桌面显式实验参数；分割结束释放 predictor，默认 CPU 避免与生成模型竞争显存，不自动启用。仅使用可信本地权重。无类别特化。
+- 本轮实际执行 /mnt/data/zd34 python -m unittest discover -s tests -v，2项通过（0.002s），源码 blob 1281c2cdad4bad7f776c7c2f585460c71b82c0f3，测试 af35c3e99ca84cd037552b69ffc4ecb55144b58a。SAM2 API 使用 mock，未安装真实 SAM2、未下载 checkpoint、未运行桌面集成或实机分割。默认 CPU 是暂定实验策略，硬件自动选择及权重校验部署尚待完善。训练权重实际应用和生成模型增量训练本轮未修改。main 不变。

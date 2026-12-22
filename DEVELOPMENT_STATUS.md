@@ -118,3 +118,8 @@
 ## V0.1.8-dev.32
 - 续训视觉对照改为实际父适配器而非始终与基础模型比较，验证父权重指纹及历史数据/冻结留出继承；新增逐样本控制字段、评分误差退化及按任务/来源组汇总，禁止新增收益掩盖旧能力损失。首次训练仍与基础模型对照。严格零退化为暂定保守门槛，需真实数据校准。仅结构化筛查，不批准激活。无类别特化。
 - 实际容器 /mnt/data/zd32 执行 python -m unittest discover -s tests -v，3项通过（0.000s）。git hash-object: regression.py f1555e0b959f658ba21a13990ad0160c69639097，test_regression.py c8bf835db233dd449ddd134c62683f29058e63ce。仅合成对照结果单元测试，未运行完整 vision_validation 或真实模型。历史测试记录本轮未复核。权重实际推理、SAM2、生成模型增量训练和独立语义评估仍待开发。main 不变。
+
+## V0.1.8-dev.33
+- 通用像素分割接口：将语义定位多边形转换为连通区域、框与内部点，调用 SAM2 风格 predictor 输出原图尺寸掩码，选择有效候选并合并；接入 Editor/locator 可选 predictor，仍需原有语义复核，不在分割失败时静默回退。无类别特化。
+- 实际容器 /mnt/data/zd33 执行 python -m unittest discover -s tests -v，2项通过（0.011s）。git hash-object: segmentation.py a915b3b08a0fd531bf6c2855cc7905f8b7d1152e，test_segmentation.py dee8584733c14707915c25a206cffec721605a68。真实 NumPy/OpenCV，predictor 替身；未执行 SAM2 或 Editor 集成测试。
+- 尚未安装、加载或部署 SAM2 权重，默认仍为实验多边形定位；预测评分不能保证边界准确，框点提示可能遗漏细长、遮挡或多语义区域，原图大尺寸内存开销待测。权重推理接入、生成模型增量训练及独立语义验证本轮未修改。main 不变。

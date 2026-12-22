@@ -78,9 +78,10 @@ class Outcome:
 
 
 class Editor:
-    def __init__(self, worker, generator):
+    def __init__(self, worker, generator, predictor=None):
         self.worker = worker
         self.generator = generator
+        self.predictor = predictor
 
     def run(self, frame, instruction, mask=None, *, padding=None, reference=None, feather=0, match=True):
         instruction = validate_instruction(instruction)
@@ -90,7 +91,7 @@ class Editor:
         localization = None
         if padding is None and mask is None:
             from .locator import locate
-            mask, localization = locate(self.worker, frame, instruction)
+            mask, localization = locate(self.worker, frame, instruction, self.predictor)
         if padding is not None:
             frame, mask = expand(frame, padding)
             allowed = {"outpaint"}

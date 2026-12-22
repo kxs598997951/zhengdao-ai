@@ -35,14 +35,19 @@ def polygon_mask(shape, encoded):
     return mask.astype(bool)
 
 
-def locate(worker, frame, instruction):
+def locate(worker, frame, instruction, predictor=None):
     from .quality import run_task, thumbnail, marked
     preview=thumbnail(frame.rgb)
     plan=run_task(worker,"locate",instruction,[("原图",preview)])
     if not plan["safe"] or plan["confidence"]<80:
         raise ValueError("无法可靠定位目标，请手动标记。")
     mask=polygon_mask(frame.rgb.shape[:2],plan["polygons"])
+    method = "vision_polygon_experimental"
+    if predictor is not None:
+        from .segmentation import refine
+        mask = refine(frame.rgb, mask, predictor)
+        method = "semantic_pixel_segmentation_experimental"
     review=run_task(worker,"verify_region",instruction,[("原图",preview),("自动选区",marked(frame.rgb,mask))])
     if not all(review[k] for k in ("correct","complete","protected")):
         raise ValueError("自动选区复核未通过："+review["reason"])
-    return mask,{"proposal":plan,"review":review,"method":"vision_polygon_experimental","coverage":float(mask.mean())}
+    return mask,{"proposal":plan,"review":review,"method":method,"coverage":float(mask.mean())}

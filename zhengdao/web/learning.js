@@ -1,0 +1,54 @@
+(() => {
+  const el = id => document.getElementById(id);
+  let state = {}, offset = 0, rows = [], busy = false;
+  const status = s => el('learnStatus').textContent = s;
+  async function api(action, fields={}) {
+    const res = await fetch('/api/learning', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...fields})});
+    const data = await res.json();
+    if (!res.ok) throw Error(data.error || '操作失败');
+    return data;
+  }
+  function options(id, values) {
+    const select=el(id), previous=select.value;
+    select.replaceChildren(...values.map(([v,t])=>new Option(t,v)));
+    if (values.some(([v])=>String(v)===previous)) select.value=previous;
+  }
+  function models() {
+    options('learnModel',(state.models||[]).filter(m=>m.batch===Number(el('learnBatch').value)).map(m=>[m.model_id,m.model_id+' · '+m.count+' 张']));
+  }
+  async function refresh() {
+    state=await api('status');
+    options('learnBatch',state.batches.map(b=>[b.id,'批次 '+b.id+' · '+b.root]));
+    models(); status('去重后素材 '+state.photos+' 张；'+(state.annotation_available?'本地标注可用':'本地标注模型未配置'));
+  }
+  const request=()=>({batch:Number(el('learnBatch').value),model_id:el('learnModel').value});
+  function clear(){ rows=[];el('learnItems').replaceChildren(); }
+  async function list() {
+    const data=await api('list',{...request(),offset,limit:24});
+    clear();
+    for (const item of data.items) {
+      const card=document.createElement('section'), img=document.createElement('img');
+      img.src='/api/learning/thumbnail/'+item.digest; img.width=160;img.alt='素材缩略图';card.append(img);
+      const fields=[];
+      for (const [key,value] of Object.entries(item.answer)) {
+        const label=document.createElement('label'), check=document.createElement('input'), input=document.createElement('textarea');
+        check.type='checkbox';input.value=value;
+        label.append(check,document.createTextNode(key+(item.fields.includes(key)?'（已审核）':'')),input);
+        card.append(label);fields.push({key,check,input});
+      }
+      rows.push({item,fields});el('learnItems').append(card);
+    }
+    status('当前 '+data.total+' 张；第 '+(Math.floor(offset/24)+1)+' 页。只保存勾选字段。');
+  }
+  function bind(id,fn){el(id).addEventListener('click',async()=>{if(busy)return;busy=true;try{await fn()}catch(e){status(e.message)}finally{busy=false}})}
+  bind('learnRefresh',async()=>{clear();await refresh()});
+  bind('learnImport',async()=>{const r=await api('import',{folder:el('learnFolder').value});clear();await refresh();status('新增 '+r.added+'，重复 '+r.duplicate+'，拒绝 '+r.rejected)});
+  bind('learnAnnotate',async()=>{status('正在自动标注，请等待实际结果…');const r=await api('annotate',request());clear();await refresh();status('新增标注 '+r.annotated+'，已有 '+r.existing+'，失败 '+r.errors.length)});
+  bind('learnList',async()=>{offset=0;await list()});
+  bind('learnPrev',async()=>{offset=Math.max(0,offset-24);await list()});
+  bind('learnNext',async()=>{if(rows.length===24){offset+=24;await list()}});
+  bind('learnConfirm',async()=>{const changes=rows.map(({item,fields})=>({digest:item.digest,revision:item.revision,fields:Object.fromEntries(fields.filter(f=>f.check.checked).map(f=>[f.key,f.input.value]))})).filter(x=>Object.keys(x.fields).length);if(!changes.length)throw Error('请勾选需要确认的字段');await api('confirm',{...request(),changes});await list()});
+  el('learnBatch').addEventListener('change',()=>{clear();models()});
+  el('learnModel').addEventListener('change',clear);
+  refresh().catch(e=>status(e.message));
+})();

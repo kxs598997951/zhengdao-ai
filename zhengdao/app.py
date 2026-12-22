@@ -58,6 +58,7 @@ def file_arg(value):
 
 class Server(ThreadingHTTPServer):
     studio=None
+    learning=None
     daemon_threads=True
     allow_reuse_address=True
 
@@ -91,7 +92,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error":"只接受本机页面。"},403)
         if self.path=="/api/status":
             return self.data({"version":__version__,"quality":self.server.studio.status() if self.server.studio else None, "lama":bool(self.server.lama),"comfy":bool(self.server.comfy),"generation":("comfy" if self.server.comfy else "sd15" if self.server.diffusion else None),"vision":bool(self.server.vision)})
-        assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
+        if self.path.startswith("/api/learning/thumbnail/") and self.server.learning:
+            try:
+                return self.send(200,self.server.learning.thumbnail(self.path.rsplit("/",1)[-1]),"image/jpeg")
+            except (ValueError,OSError):
+                return self.data({"error":"素材不存在"},404)
+        assets={"/learning.js":("learning.js","text/javascript"),"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
         if self.path not in assets:
             return self.data({"error":"找不到页面。"},404)
         file,kind=assets[self.path]
@@ -104,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"error":"请求不是来自本机工具页面。"},403)
         if self.headers.get_content_type()!="application/json":
             return self.data({"error":"请求格式无效。"},415)
-        if self.path not in {"/api/preview","/api/select","/api/edit","/api/interpret",*QUALITY_ROUTES}:
+        if self.path not in {"/api/preview","/api/select","/api/edit","/api/interpret","/api/learning",*QUALITY_ROUTES}:
             return self.data({"error":"找不到操作。"},404)
         try:
             n=int(self.headers.get("Content-Length",0))
@@ -136,6 +142,10 @@ class Handler(BaseHTTPRequestHandler):
         return inferred if isinstance(inferred,dict) else decode_plan(inferred)
 
     def dispatch(self,req):
+        if self.path=="/api/learning":
+            if not self.server.learning:
+                raise ValueError("学习中心未配置")
+            return self.data(self.server.learning.dispatch(req["action"],req))
         if self.path in QUALITY_ROUTES:
             if not self.server.studio:
                 raise ValueError("未配置高质量工作台。")
@@ -233,6 +243,8 @@ def main(argv=None):
             selected = selection(args.models, args.personal_dir, generation_registry=args.registry, generation_override=args.adapter)
             with Server(("127.0.0.1",args.port),Handler) as server:
                 server.studio=Studio(args.models,**selected)
+                from .learning_center import LearningCenter
+                server.learning=LearningCenter(selected["data_dir"],vision if isinstance(vision,ManagedVision) else None)
                 server.lama,server.comfy,server.diffusion,server.vision=lama,comfy,diffusion,vision
                 url=f"http://127.0.0.1:{args.port}/"
                 print(f"正道的光 AI V{__version__}：{url}",flush=True)

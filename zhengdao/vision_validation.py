@@ -88,8 +88,10 @@ def paired_metrics(rows, baseline, candidate, minimum=20):
                         for s in summary.values())
     improvement = any(s["candidate"]["all_controls_correct"] > s["baseline"]["all_controls_correct"]
                       for s in summary.values() if not s["semantic_only"])
-    return {"tasks": summary, "minimum_per_task": minimum, "rows": details,
-            "control_screen_passed": enough and no_regression and improvement,
+    from .regression import regressions
+    regression = regressions(details)
+    return {"regression": regression, "tasks": summary, "minimum_per_task": minimum, "rows": details,
+            "control_screen_passed": enough and no_regression and improvement and regression["passed"],
             "semantic_review_required": True, "approved_for_activation": False}
 
 
@@ -119,6 +121,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("base", "manifest", "adapter", "report"):
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--baseline", type=Path, help="续训时必须提供父适配器目录")
     p.add_argument("--minimum", type=int, default=20)
     a = p.parse_args()
     if a.report.exists():
@@ -127,18 +130,29 @@ def main():
     base, data = base_snapshot(a.base), data_snapshot(a.manifest, rows)
     meta = verify_candidate(a.adapter, base, data)
     snapshot = adapter_snapshot(a.adapter)
+    parent = meta.get("parent_snapshot")
+    if parent is not None:
+        if a.baseline is None or adapter_snapshot(a.baseline) != parent:
+            raise ValueError("续训对照必须使用训练记录中的父适配器。")
+        parent_meta = verify_candidate(a.baseline, base)
+        from .replay import require_history
+        require_history(parent_meta.get("replay_snapshot"), meta.get("replay_snapshot"))
+    elif a.baseline is not None:
+        raise ValueError("首次训练必须与基础模型对照。")
     from .adaptive_training import run_adaptive, vision_footprint
     def paired(plan):
-        a0 = predict(a.base, None, rows["holdout"], meta["max_tokens"], plan)
+        a0 = predict(a.base, a.baseline, rows["holdout"], meta["max_tokens"], plan)
         a1 = predict(a.base, a.adapter, rows["holdout"], meta["max_tokens"], plan)
         return a0, a1, plan.status()
     a0, a1, policy = run_adaptive(vision_footprint(a.base), paired)
     if (base != base_snapshot(a.base) or data != data_snapshot(a.manifest, rows)
-            or snapshot != adapter_snapshot(a.adapter)):
+            or snapshot != adapter_snapshot(a.adapter)
+            or (a.baseline is not None and parent != adapter_snapshot(a.baseline))):
         raise ValueError("评估期间文件发生变化。")
     report = paired_metrics(rows["holdout"], a0, a1, a.minimum)
     report.update(base_snapshot=base, data_snapshot=data, adapter_snapshot=snapshot,
-                  baseline_replies=a0, candidate_replies=a1, evaluation_policy=policy)
+                  baseline_replies=a0, candidate_replies=a1, evaluation_policy=policy,
+                  baseline_adapter_snapshot=parent)
     with a.report.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
     return 0 if report["control_screen_passed"] else 1

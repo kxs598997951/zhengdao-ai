@@ -6,6 +6,10 @@ import numpy as np
 
 
 
+class InvalidContour(ValueError):
+    """Geometry rejected before any image edit."""
+
+
 def polygon_mask(shape, encoded):
     h,w=shape
     if not isinstance(encoded,str) or len(encoded)>4096:
@@ -27,7 +31,7 @@ def polygon_mask(shape, encoded):
             points.append([round(p[0]*(w-1)/1000),round(p[1]*(h-1)/1000)])
         contour=np.array(points,np.int32)
         if cv2.contourArea(contour)<1:
-            raise ValueError("定位轮廓面积无效。")
+            raise InvalidContour("定位轮廓面积无效。")
         cv2.fillPoly(mask,[contour],1)
     count=cv2.countNonZero(mask)
     if count<4 or count==h*w:
@@ -41,7 +45,7 @@ def _proposal(frame, plan, predictor):
     try:
         mask = polygon_mask(frame.rgb.shape[:2], plan["polygons"])
     except ValueError as exc:
-        raise ValueError(f"{exc} 未修改原图。请用画笔涂满需要编辑的区域，再点“高质量编辑”。") from exc
+        raise type(exc)(f"{exc} 未修改原图。请用画笔涂满需要编辑的区域，再点“高质量编辑”。") from exc
     method = "vision_polygon_experimental"
     if predictor is not None:
         from .segmentation import refine
@@ -55,14 +59,25 @@ def locate(worker, frame, instruction, predictor=None, *, retry_notify=None):
     preview = thumbnail(frame.rgb)
     original = ("原图", preview)
     plan = run_task(worker, "locate", instruction, [original])
-    mask, method = _proposal(frame, plan, predictor)
+    geometry_retry = False
+    try:
+        mask, method = _proposal(frame, plan, predictor)
+    except InvalidContour:
+        geometry_retry = True
+        if retry_notify is not None:
+            retry_notify("定位轮廓无有效面积，正在重新理解原图并定位")
+        plan = run_task(worker, "locate", instruction +
+                        "。上次轮廓没有有效面积。重新观察原图，沿目标可见边界给出有面积的闭合多边形，"
+                        "避免重复点、共线点和交叉边；不要扩大到无关区域。无法确定则 safe=false。",
+                        [original])
+        mask, method = _proposal(frame, plan, predictor)
     for attempt in range(2):
         overlay = marked(frame.rgb, mask)
         review = run_task(worker, "verify_region", instruction, [original, ("自动选区", overlay)])
         if all(review[k] for k in ("correct", "complete", "protected")):
             return mask, {"proposal": plan, "review": review, "method": method,
                           "coverage": float(mask.mean())}
-        if attempt or retry_notify is None:
+        if attempt or geometry_retry or retry_notify is None:
             break
         retry_notify("首次选区未通过，正在对照原图修正选区（仅重试一次）")
         # Feedback is evidence only. Never reuse rejected pixels or alter the review task.

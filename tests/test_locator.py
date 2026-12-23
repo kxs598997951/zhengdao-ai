@@ -105,3 +105,21 @@ class RejectedSelection(unittest.TestCase):
         for plan in (dict(self.second,safe=False),dict(self.second,confidence=79)):
             with self.assertRaisesRegex(ValueError,"可靠定位"):
                 self.run_case(self.first,self.fail,plan)
+
+
+class InvalidGeometryRetry(RejectedSelection):
+    def test_collinear_retry_uses_original_and_reviews(self):
+        bad = dict(self.first, polygons=[[[100,100],[200,200],[300,300]]])
+        mask, info = self.run_case(bad,self.second,self.ok)
+        self.assertTrue(mask[40,46])
+        self.assertEqual(self.worker.chat.call_count,3)
+        messages = self.worker.chat.call_args_list[1].args[0]["messages"][1]["content"]
+        self.assertEqual(sum(m["type"]=="image_url" for m in messages),1)
+        self.assertIn("去除目标",messages[0]["text"])
+        self.notify.assert_called_once()
+
+    def test_repeated_invalid_geometry_fails_closed(self):
+        bad = dict(self.first, polygons=[[[100,100],[100,100],[100,100]]])
+        with self.assertRaisesRegex(ValueError,"定位轮廓面积无效"):
+            self.run_case(bad,bad)
+        self.assertEqual(self.worker.chat.call_count,2)

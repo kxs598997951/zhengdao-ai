@@ -182,6 +182,11 @@ class ManagedVision:
         from .vision_gpu import candidates, free_cuda_mib
         check()
         errors=[]
+        image_count = sum(item.get("type") == "image_url"
+                          for message in payload.get("messages", [])
+                          for item in (message.get("content") if isinstance(message.get("content"), list) else [])
+                          if isinstance(item, dict))
+        print(f"视觉调用：模型={self.model}；视觉投影={self.mmproj}；图片数={image_count}；上下文={context}", flush=True)
         for binary,layers in candidates(self.binary,self.model.stat().st_size,
                                         self.mmproj.stat().st_size,free_cuda_mib()):
             check()

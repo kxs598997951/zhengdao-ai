@@ -57,7 +57,10 @@ def structured(worker, system, text, images, fields):
                "response_format": {"type": "json_schema", "json_schema": {
                    "name": "photography", "strict": True, "schema": schema}}}
     try:
-        reply = json.loads(worker.chat(payload, context=8192))
+        raw = worker.chat(payload, context=8192)
+        if "polygons" in fields:
+            print("视觉定位响应（不含原图）：", str(raw)[:8192], flush=True)
+        reply = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError("看图模型未返回有效 JSON。") from exc
     if array_mode and isinstance(reply, dict) and isinstance(reply.get("polygons"), list):

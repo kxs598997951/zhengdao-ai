@@ -506,3 +506,6 @@
 - 交付前收尾：增加源码 ZIP 安全覆盖工具（默认 dry-run、代码白名单、CRC 读取、版本防降级、拒绝路径穿越/链接/大小写冲突、原代码备份、普通异常回退）。不删除旧资源、不写 models/.venv/local-data/config.local.json 等目录。要求应用及训练完全关闭。
 - 本轮实际执行：Linux /mnt/data/zd_p03_close `python -m unittest discover -s tests -q` 66通过，0失败/跳过（11.613秒）；/mnt/data/zd_update_test `python -m unittest discover -s tests -v` 6通过，0失败/跳过（0.059秒）。更新器和测试执行文件 Git blob 哈希 b95628183556d0ac397205789c41cd5648088069、d198ec6390dd6bce7baec133991b2a84db3db8ee 与远端一致。更新测试使用临时模拟项目和真实 ZIP 文件，非真实 Windows 原目录。
 - 直接 git ls-remote 私有仓库 DNS 失败；完整仓库回归和真实源码 ZIP 覆盖 Windows 现有项目尚未验证，Linux 缺少 diffusers/transformers/peft 和 GPU 实机。未使用付费 CI、未启动任何后台任务、未改变模型权重或学习目标。main 不变。
+
+## V0.1.8-dev.128
+- 定位零面积轮廓触发一次原图重新定位，仍须通过原有安全及视觉复核；记录视觉模型、投影路径、图片数量和定位响应（不含图像数据）。新增回归用例，尚未执行；真实模型调用及 Windows 验证待完成。

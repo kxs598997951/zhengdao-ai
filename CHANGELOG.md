@@ -2,6 +2,10 @@
 
 发布入口：main；研发分支：feature/learning-core。以下为代码版本，不等于正式交付或完整模型验收。
 
+## V0.1.8-dev.113 — 自动选区复核失败后的修正
+- 桌面动态编辑首次复核拒绝后，携原图、旧选区预览和复核反馈重新定位一次。复核仍只使用原始需求。禁止相同选区或相同预览重复送审，不合并被否决的选区。未通过时停止生成，提示画笔路径。无特定物件规则，不更改训练权重或激活逻辑。
+- Linux test_adaptive_edit、test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 共51通过，0失败0跳过。编译通过。新增4项使用模拟视觉回复，实际执行遮罩及拒绝逻辑；未实测 Windows、真实模型或照片修复效果。下一步用原测试图验证重选和生成。
+
 ## V0.1.8-dev.112 — 桌面端 SDXL / SD1.5 动态调度
 - 点击编辑和生成前重新检测资源，优先 SDXL，沿用低内存磁盘卸载。缺少 SDXL、资源不够或确认的资源错误耗尽重试时，复用本地 SD1.5，独立进程按需加载并退出，状态栏及选中轮次记录模型和原因。CUDA SD1.5 尝试逐层卸载，4.5 GiB 可用内存及 2 GiB 空闲显存为实验预算。保留安全检查、视觉复核和选区外像素保护，不绕过指定适配器，不改训练、激活或按物件路由。
 - Linux 八组 test_adaptive_edit、test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 实测 47 通过、0 失败、0 跳过，py_compile 通过。另用模拟硬件和管线运行真实子进程三次（成功、安全拒绝、再成功），检查返回及临时目录清理。未做全量回归，无真实模型推理。下一步 Windows RTX3060 实测中文自动选区、SDXL/SD1.5 生成与输出质量。

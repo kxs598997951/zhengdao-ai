@@ -103,7 +103,9 @@ class Editor:
         localization = None
         if padding is None and mask is None:
             from .locator import locate
-            mask, localization = locate(self.worker, frame, instruction, self.predictor)
+            notify = getattr(self.generator, "show", None)
+            mask, localization = locate(self.worker, frame, instruction, self.predictor,
+                                        retry_notify=notify if callable(notify) else None)
         if padding is not None:
             frame, mask = expand(frame, padding)
             allowed = {"outpaint"}

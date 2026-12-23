@@ -54,3 +54,54 @@ class StructuredLocation(unittest.TestCase):
             self.proposal([],safe=False)
         with self.assertRaisesRegex(ValueError,"复核未通过"):
             self.proposal([[[0,0],[400,10],[500,500]]],protected=False)
+
+
+class RejectedSelection(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import Mock
+        import numpy as np
+        from zhengdao.core import Frame
+        self.frame = Frame(np.full((100,100,3),90,np.uint8))
+        self.worker = Mock(structured_polygons=True)
+        self.notify = Mock()
+        self.first = dict(safe=True, confidence=90, target="区域", polygons=[[[0,0],[600,0],[600,600]]])
+        self.second = dict(self.first, polygons=[[[300,350],[500,350],[500,500]]])
+        self.fail = dict(correct=False, complete=False, protected=False, reason="范围过大并且遗漏")
+        self.ok = dict(correct=True, complete=True, protected=True, reason="符合")
+
+    def run_case(self, *answers):
+        from zhengdao.locator import locate
+        self.worker.chat.side_effect = [json.dumps(a) for a in answers]
+        return locate(self.worker, self.frame, "去除目标", retry_notify=self.notify)
+
+    def test_revise_and_review_original_goal(self):
+        mask, info = self.run_case(self.first,self.fail,self.second,self.ok)
+        self.assertFalse(mask[2,10])
+        self.assertTrue(mask[40,46])
+        self.assertEqual(info["review"],self.ok)
+        self.notify.assert_called_once()
+        messages = [c.args[0]["messages"][1]["content"] for c in self.worker.chat.call_args_list]
+        self.assertIn(self.fail["reason"], messages[2][0]["text"])
+        self.assertEqual(sum(m["type"]=="image_url" for m in messages[2]),2)
+        self.assertEqual(messages[3][0]["text"],"去除目标")
+
+    def test_identical_selection_stays_rejected(self):
+        with self.assertRaisesRegex(ValueError,"复核未通过"):
+            self.run_case(self.first,self.fail,self.first)
+        self.assertEqual(self.worker.chat.call_count,3)
+
+    def test_second_denial_never_generates(self):
+        from unittest.mock import Mock
+        from zhengdao.quality import Editor
+        gen = Mock()
+        self.worker.chat.side_effect = [json.dumps(a) for a in
+                                        (self.first,self.fail,self.second,dict(self.ok,protected=False))]
+        with self.assertRaisesRegex(ValueError,"画笔"):
+            Editor(self.worker,gen).run(self.frame,"移除目标")
+        gen.generate.assert_not_called()
+        self.assertEqual(self.worker.chat.call_count,4)
+
+    def test_unsafe_or_uncertain_retry_stops(self):
+        for plan in (dict(self.second,safe=False),dict(self.second,confidence=79)):
+            with self.assertRaisesRegex(ValueError,"可靠定位"):
+                self.run_case(self.first,self.fail,plan)

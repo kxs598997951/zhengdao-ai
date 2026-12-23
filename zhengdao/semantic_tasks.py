@@ -44,7 +44,7 @@ TASKS = {
     "scene": Task(SCENE_SYSTEM, SCENE_FIELDS, (1,), ()),
     "plan": Task(PLANNER, PLAN, (3, 4), ("operation",)),
     "review": Task(REVIEWER, JUDGE, (5,), ("intent", "shadow_ok", "seam_ok")),
-    "locate": Task(SYSTEM, LOCATE, (1,), ("safe",)),
+    "locate": Task(SYSTEM, LOCATE, (1, 2), ("safe",)),
     "verify_region": Task(CHECK, VERIFY, (2,), ("correct", "complete", "protected")),
 }
 

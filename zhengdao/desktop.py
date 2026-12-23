@@ -21,7 +21,8 @@ class Desktop:
         self.root, self.studio = root, studio
         self.actions = actions
         self.path = self.result = self.ticket = None
-        self.mask = self.preview = self.photo = None
+        self.mask = self.preview = self.photo = self.original_preview = None
+        self.original_shape = None
         self.busy = False
         self.edit_cancel = None
         self.completions=queue.Queue()
@@ -33,7 +34,7 @@ class Desktop:
         bar=ttk.Frame(editor); bar.pack(fill="x",padx=10,pady=8)
         self.buttons=[]
         for label, fn in [("打开原图",self.open),("清除选区",self.clear),
-                          ("高质量编辑",self.edit),("保存结果",self.save),
+                          ("恢复原图",self.restore),("高质量编辑",self.edit),("保存结果",self.save),
                           ("认可并保存学习样本",self.accept),("释放编辑结果",self.discard)]:
             b=ttk.Button(bar,text=label,command=fn); b.pack(side="left",padx=4); self.buttons.append(b)
         self.cancel_button=ttk.Button(bar,text='取消修图',command=self.cancel_edit)
@@ -162,11 +163,25 @@ class Desktop:
             release_preview(self)
             self.path=path; self.result=self.ticket=None
             self.preview,self.shape=value
+            self.original_preview,self.original_shape=value
             self.mask=Image.new("L",self.preview.size)
             self.last=None
             self.draw()
             self.status.set(f"原图 {self.shape[1]}×{self.shape[0]}；输入中文指令；可选手动画笔。")
         self.task(work,done)
+
+    def restore(self):
+        if self.busy or self.original_preview is None:
+            return
+        if self.ticket and not messagebox.askyesno("恢复原图","当前未释放的编辑结果将被丢弃，是否继续？"):
+            return
+        release_preview(self)
+        self.preview,self.shape=self.original_preview,self.original_shape
+        self.result=None
+        self.mask=Image.new("L",self.preview.size)
+        self.last=None
+        self.draw()
+        self.status.set("已恢复原图；可重新编辑。")
 
     def draw(self):
         if self.preview is None:return
@@ -191,7 +206,7 @@ class Desktop:
     def clear(self):
         if self.path is None:return
         if self.result is not None:
-            self.status.set("请重新打开原图以开始新任务。");return
+            self.status.set("请点击恢复原图以开始新任务。");return
         self.mask=Image.new("L",self.preview.size);self.draw()
 
     def edit(self):

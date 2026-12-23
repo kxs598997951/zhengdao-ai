@@ -509,3 +509,7 @@
 
 ## V0.1.8-dev.128
 - 定位零面积轮廓触发一次原图重新定位，仍须通过原有安全及视觉复核；记录视觉模型、投影路径、图片数量和定位响应（不含图像数据）。新增回归用例，尚未执行；真实模型调用及 Windows 验证待完成。
+
+
+### dev.129
+- Desktop restore original: retain only original thumbnail and dimensions; discard pending result, reset mask and edit state; preserve instruction and saved files. Runtime tests not executed.

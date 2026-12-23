@@ -2,6 +2,10 @@
 
 发布入口：main；研发分支：feature/learning-core。以下为代码版本，不等于正式交付或完整模型验收。
 
+## V0.1.8-dev.112 — 桌面端 SDXL / SD1.5 动态调度
+- 点击编辑和生成前重新检测资源，优先 SDXL，沿用低内存磁盘卸载。缺少 SDXL、资源不够或确认的资源错误耗尽重试时，复用本地 SD1.5，独立进程按需加载并退出，状态栏及选中轮次记录模型和原因。CUDA SD1.5 尝试逐层卸载，4.5 GiB 可用内存及 2 GiB 空闲显存为实验预算。保留安全检查、视觉复核和选区外像素保护，不绕过指定适配器，不改训练、激活或按物件路由。
+- Linux 八组 test_adaptive_edit、test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 实测 47 通过、0 失败、0 跳过，py_compile 通过。另用模拟硬件和管线运行真实子进程三次（成功、安全拒绝、再成功），检查返回及临时目录清理。未做全量回归，无真实模型推理。下一步 Windows RTX3060 实测中文自动选区、SDXL/SD1.5 生成与输出质量。
+
 ## V0.1.8-dev.111 — 内存波动与本地 SDXL 复用
 - 启动评估未选择下载 SDXL 时，CUDA/Metal 仍按清单只读校验已有权重，客户端区分缺件与资源不足。点击编辑及生成时重新检查资源。CUDA 总内存至少15 GiB、可用6至不足7.5 GiB、空闲显存至少2.5 GiB 时，基础 SDXL 试用已有磁盘流式卸载，保留原分辨率策略，不自动启用适配器。6 GiB 是实验性预算，无实机保证。
 - Linux 七组 test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 共41通过，0失败0跳过。已编译改动模块。硬件及模型模拟，未做全量回归。未修改物件语义和训练逻辑；下一步在 Windows 验证真实磁盘卸载、定位及生成。

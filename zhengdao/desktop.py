@@ -95,7 +95,10 @@ class Desktop:
         try:
             while True:
                 done,value,error=self.completions.get_nowait()
-                self.finish(done,value,error)
+                if done is None:
+                    self.status.set(value)
+                else:
+                    self.finish(done,value,error)
         except queue.Empty:
             pass
         finally:
@@ -200,13 +203,16 @@ class Desktop:
             if self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy()):
                 raise ValueError("模型训练或评估正在运行")
             with guard:
-                outcome=self.studio.require_editor().run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
+                editor=self.studio.require_editor(lambda msg:self.completions.put((None,msg,None)))
+                outcome=editor.run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
         def done(value):
             self.ticket,self.preview,report=value
             self.result=True;self.mask=Image.new("L",self.preview.size);self.draw()
-            self.status.set("生成完成；"+("模型复核通过" if report["passed"] else "模型复核未通过，请人工检查"))
+            route=report["attempts"][report["selected"]]["offload"]
+            label=route[0] + ("（"+route[1]+"）" if route[0]=="SD1.5" else "")
+            self.status.set(label+" 生成完成；"+("模型复核通过" if report["passed"] else "模型复核未通过，请人工检查"))
         self.task(work,done)
 
     def save(self):

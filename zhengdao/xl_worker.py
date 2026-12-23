@@ -1,4 +1,4 @@
-"""SDXL worker: exit before the next vision or generation phase starts."""
+"""SDXL / SD1.5 worker: exit before the next vision or generation phase starts."""
 import json
 import sys
 from pathlib import Path
@@ -11,12 +11,29 @@ def main(root):
     root = Path(root)
     try:
         req = json.loads((root/'request.json').read_text(encoding='utf-8'))
-        engine = XL(req['path'], req.get('adapter'))
         rgb = np.load(root/'rgb.npy', allow_pickle=False, mmap_mode='r')
         mask = np.load(root/'mask.npy', allow_pickle=False, mmap_mode='r')
-        result = engine._generate_local(rgb, mask, req['prompt'], req['negative'], req['seed'], req.get('mode','full'), root/'offload')
+        if req.get("mode") == "sd15":
+            from .hardware import probe
+            from .adaptive_edit import sd15_policy
+            from .local_engines import LocalDiffusion
+            if req.get("adapter"):
+                raise ValueError("SD1.5 不能使用 SDXL 适配器。")
+            device = sd15_policy(probe())
+            engine = LocalDiffusion(req["path"], {
+                "device": device, "sequential": True, "steps": 30,
+                "negative": req["negative"], "seed": req["seed"], "max_side": 512})
+            try:
+                result = engine.generate(rgb, mask, req["prompt"])
+            finally:
+                engine.release()
+            policies = ["sd15:" + device]
+        else:
+            engine = XL(req["path"], req.get("adapter"))
+            result = engine._generate_local(rgb, mask, req["prompt"], req["negative"], req["seed"], req.get("mode","full"), root/"offload")
+            policies = engine.policies
         np.save(root/'result.npy', result, allow_pickle=False)
-        report = {'ok': True, 'policies': engine.policies}
+        report = {'ok': True, 'policies': policies}
     except Exception as exc:
         report = {'ok': False, 'error': str(exc), 'resource': resource_failure(exc)}
     (root/'report.json').write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')

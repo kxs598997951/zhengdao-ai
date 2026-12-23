@@ -54,7 +54,7 @@ class XL:
         self.adapter = adapter
         self.policies = []
 
-    def generate(self, rgb, mask, prompt, negative, seed):
+    def generate(self, rgb, mask, prompt, negative, seed, *, disk_only=False):
         from .isolated import run_stage
         self.policies = []
         def attempt(mode):
@@ -65,7 +65,12 @@ class XL:
             }, {"rgb": rgb, "mask": mask})
         import os
         # Explicit experimental comparison only; normal editing stays FP16.
-        report, result = attempt('int8') if os.environ.get('ZHENGDAO_EXPERIMENTAL_INT8') == '1' else retry_stage(attempt)
+        if os.environ.get('ZHENGDAO_EXPERIMENTAL_INT8') == '1':
+            report, result = attempt('int8')
+        elif disk_only:
+            report, result = attempt('disk')
+        else:
+            report, result = retry_stage(attempt)
         self.policies.extend(report["policies"])
         if result is None or result.shape != rgb.shape or result.dtype != np.uint8:
             raise ValueError("模型子进程返回了无效图像。")
@@ -142,7 +147,11 @@ class XL:
 
         if mode not in ('full', 'offload', 'disk', 'compact', 'int8'):
             raise ValueError('Invalid SDXL retry mode')
-        policy = edit_policy(probe(), self.adapter, mode)
+        resources = probe()
+        try:
+            policy = edit_policy(resources, self.adapter, mode)
+        except ValueError as exc:
+            raise StageError(str(exc), resource=resources.device in ("cuda", "mps")) from exc
         if policy == "disk":
             mode = "disk"
             print("可用内存偏低，尝试 SDXL 磁盘卸载（实验性，速度较慢）。", flush=True)
@@ -152,7 +161,7 @@ class XL:
                 # Other modes need more RAM. Do not hide a disk space/OOM error behind their gates.
                 from .xl_retry import resource_failure
                 if resource_failure(exc):
-                    raise StageError(f"低内存磁盘卸载失败：{exc}。请释放内存后重试。") from exc
+                    raise StageError(f"低内存磁盘卸载失败：{exc}", resource=True) from exc
                 raise
         return sample(policy)
 

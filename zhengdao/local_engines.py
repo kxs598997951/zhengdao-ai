@@ -60,7 +60,11 @@ class LocalDiffusion:
         pipe.scheduler=DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
         pipe.vae.enable_slicing()
         pipe.set_progress_bar_config(disable=True)
-        pipe.to(device)
+        if device == "cuda" and self.cfg.get("sequential"):
+            pipe.enable_vae_tiling()
+            pipe.enable_sequential_cpu_offload()
+        else:
+            pipe.to(device)
         self.device=device
         self.pipe=pipe
         return pipe

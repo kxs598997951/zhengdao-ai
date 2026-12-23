@@ -12,7 +12,11 @@ class Versions:
             raise ValueError('未知任务或模型类型')
         if self.jobs.status(name)['status'] != 'candidate_unverified':
             raise ValueError('训练权重尚未完整发布')
-        return self.jobs.root/name/'output'/kind
+        output = self.jobs.root/name/'output'
+        from .inference_binding import learning_record
+        if learning_record(output)['models'].get(kind,{}).get('status') != 'candidate_unverified':
+            raise ValueError('所选模型没有已发布候选权重')
+        return output/kind
 
     def registry(self, kind, adapter=None, version=None, rollback=False):
         from .model_registry import Registry, read_json

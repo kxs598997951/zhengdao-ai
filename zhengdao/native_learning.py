@@ -159,6 +159,7 @@ class LearningPanel:
     def build_training(self):
         p=self.training
         self.field(p,'name','训练任务名称')
+        self.field(p,'mode','训练模式（joint=顺序联合 / vision=千问 / generation=SDXL）','joint',choices=['joint','vision','generation'])
         self.field(p,'vision_base','视觉原始权重目录',path='dir')
         self.field(p,'epochs','训练轮次','1')
         self.history=self.field(p,'previous','历史任务（可空）',choices=[''])
@@ -176,7 +177,7 @@ class LearningPanel:
         self.train_log=tk.Text(p,height=12,wrap='word');self.train_log.pack(fill='both',expand=True)
 
     def start_training(self):
-        keys=['name','vision_base','epochs','previous']+[r+'_'+k for r in ('teacher','reviewer') for k in ('binary','model','mmproj')]
+        keys=['name','mode','vision_base','epochs','previous']+[r+'_'+k for r in ('teacher','reviewer') for k in ('binary','model','mmproj')]
         req=self.values(keys)
         try: req['epochs']=int(req['epochs'])
         except ValueError: self.status.set('训练轮次必须为整数');return

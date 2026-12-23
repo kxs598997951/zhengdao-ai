@@ -20,18 +20,24 @@ def files(root):
     return result
 
 
-def prepare(database, output, previous=None, seed=42, side=768, variants=3, auditor=None):
+def prepare(database, output, previous=None, seed=42, side=768, variants=3, auditor=None, mode='joint'):
+    from .learning_run import selected_models
+    selected = selected_models(mode)
     output = Path(output).resolve()
     if output.exists() or side not in (512,768,1024) or not 1<=variants<=16:
         raise ValueError('需要新目录及有效训练配置')
     settings = dict(seed=seed,side=side,variants=variants)
+    if mode != 'joint': settings['mode'] = mode
     old = None
     if previous:
         previous = Path(previous).resolve()
         if previous in output.parents or output in previous.parents:
             raise ValueError('快照目录必须独立')
         old = json.loads((previous/'manifest.json').read_text(encoding='utf-8'))
-        if old['settings'] != settings or old['files'] != files(previous):
+        historical = dict(old['settings'])
+        historical_mode = historical.pop('mode','joint')
+        current = dict(settings); current.pop('mode',None)
+        if historical != current or not set(selected)<=set(selected_models(historical_mode)) or old['files'] != files(previous):
             raise ValueError('历史快照配置或文件已变化')
     output.parent.mkdir(parents=True,exist_ok=True)
     with connection(database) as db, tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -48,12 +54,12 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3, audi
             ORDER BY p.digest''')
         for row in rows:
             d=row['digest']; labels={}
-            if row['answer'] is not None:
+            if 'vision' in selected and row['answer'] is not None:
                 answer=validate_labels(json.loads(row['answer'])); fields=json.loads(row['fields'])
                 if not fields or not set(fields)<=FIELDS.keys(): raise ValueError('无有效审核字段')
                 labels={k:answer[k] for k in fields}
             auto={}
-            if auditor is not None and (d not in records or records[d]['split']=='train'):
+            if 'vision' in selected and auditor is not None and (d not in records or records[d]['split']=='train'):
                 missing=set(FIELDS)-set(labels)-set(records.get(d,{}).get('labels',{}))
                 if missing:
                     with decode(Path(row['source'])) as im:
@@ -91,8 +97,9 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3, audi
             groups.append(merged)
         groups.sort(key=lambda g:hashlib.sha256(f'{seed}:{min(g)}'.encode()).digest())
         reviewed_groups=[g for g in groups if any(candidates[d]['labels'] for d in g)]
-        if not old and len(reviewed_groups)<2: raise ValueError('首次视觉训练需要至少两个不同的已审核图像分组')
-        held={min(g) for g in reviewed_groups[:max(1,len(reviewed_groups)//5)]} if not old else set()
+        split_groups = reviewed_groups if 'vision' in selected else groups
+        if not old and len(split_groups)<2: raise ValueError('首次视觉训练需要至少两个不同的已审核图像分组')
+        held={min(g) for g in split_groups[:max(1,len(split_groups)//5)]} if not old else set()
         def write_labels(stream,d,p,group,split):
             for k,v in sorted(p['labels'].items()):
                 row=dict(split=split,group=group,task='photo_field_'+k,question='仅标注字段：'+k,images=[dict(path='images/'+d+'.png',label='原图')],answer={k:v},reviewed=True,source_digest=d,model_id=p['model_id'],review_revision=p['revision'])
@@ -138,7 +145,8 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3, audi
                     with decode(Path(p['source'])) as im:
                         if digest(im)!=d: raise ValueError('原图已变化')
                         name='images/'+d+'.png'; im.save(stage/'vision'/name)
-                    write_samples(stage/'vision',stage/'generation',dict(path=name,digest=d,group=group,split=split),side,variants,seed)
+                    if 'generation' in selected:
+                        write_samples(stage/'vision',stage/'generation',dict(path=name,digest=d,group=group,split=split),side,variants,seed)
                     write_labels(stream,d,p,group,split)
                     records[d]=dict(p,group=group,split=split)
                     if not p.get('auto'): records[d].pop('auto',None)

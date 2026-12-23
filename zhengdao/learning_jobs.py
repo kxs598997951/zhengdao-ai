@@ -25,8 +25,11 @@ class Jobs:
         name = req['name']
         if not isinstance(name,str) or not name.isascii() or not name.replace('-','').replace('_','').isalnum() or len(name)>64:
             raise ValueError('任务名称仅允许英文、数字、横线和下划线')
-        base = Path(req['vision_base']).expanduser()
-        if not base.is_absolute() or not (base/'config.json').is_file() or not list(base.glob('*.safetensors')):
+        from .learning_run import selected_models
+        mode = req.get('mode','joint')
+        selected = selected_models(mode)
+        base = Path(req.get('vision_base') or '.').expanduser()
+        if 'vision' in selected and (not base.is_absolute() or not (base/'config.json').is_file() or not list(base.glob('*.safetensors'))):
             raise ValueError('请选择可训练的视觉原始权重目录')
         epochs = req.get('epochs',1)
         if type(epochs) is not int or not 1<=epochs<=100:
@@ -34,7 +37,7 @@ class Jobs:
         from .learning_audit_config import configure
         audit = configure(req)
         folder = self.root/name
-        options = dict(epochs=epochs)
+        options = dict(epochs=epochs,mode=mode)
         previous = req.get('previous')
         if previous:
             if previous not in self.names() or previous == name:
@@ -42,8 +45,12 @@ class Jobs:
             old = self.root/previous
             if self.status(previous)['status'] != 'candidate_unverified':
                 raise ValueError('历史训练尚未成功')
-            options.update(previous=str(old/'corpus'),vision_parent=str(old/'output'/'vision'),generation_parent=str(old/'output'/'generation'))
-        config = dict(database=str(Path(database).resolve()),corpus=str(folder/'corpus'),models=str(self.models),vision_base=str(base.resolve()),output=str(folder/'output'),**options)
+            from .inference_binding import learning_record
+            records = learning_record(old/'output')['models']
+            if any(records.get(k,{}).get('status')!='candidate_unverified' for k in selected):
+                raise ValueError('历史任务不包含所选模型候选权重')
+            options.update(previous=str(old/'corpus'),**{k+'_parent':str(old/'output'/k) for k in selected})
+        config = dict(database=str(Path(database).resolve()),corpus=str(folder/'corpus'),models=str(self.models),vision_base=str(base.resolve()) if 'vision' in selected else None,output=str(folder/'output'),**options)
         config['audit_config'] = audit
         folder.mkdir(parents=True,exist_ok=False)
         (folder/'request.json').write_text(json.dumps(config,ensure_ascii=False),encoding='utf-8')
@@ -116,9 +123,11 @@ def main(folder):
         atomic_json(folder.parent/'active.json',dict(name=folder.name))
         audit_config = config.pop('audit_config',None)
         if Path(config['corpus']).exists():
-            from .vision_learning import load_dataset
-            load_dataset(Path(config['corpus'])/'vision'/'dataset.jsonl')
-            options = {k:config[k] for k in ('epochs','vision_parent','generation_parent') if k in config}
+            from .learning_run import selected_models
+            if 'vision' in selected_models(config.get('mode','joint')):
+                from .vision_learning import load_dataset
+                load_dataset(Path(config['corpus'])/'vision'/'dataset.jsonl')
+            options = {k:config[k] for k in ('epochs','vision_parent','generation_parent','mode') if k in config}
             result = run(config['corpus'],config['models'],config['vision_base'],config['output'],
                          resume=(Path(config['output'])/'job.json').is_file(),**options)
         else:

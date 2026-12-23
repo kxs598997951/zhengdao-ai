@@ -127,7 +127,7 @@ def prepare_and_run(database, corpus, models, vision_base, output, *, auditor=No
         raise ValueError('新任务不能覆盖已有输出')
     if side not in (512,768):
         raise ValueError('当前生成训练器不支持该分辨率')
-    prepare(database,corpus,previous=previous,seed=seed,side=side,variants=variants,auditor=auditor)
+    prepare(database,corpus,previous=previous,seed=seed,side=side,variants=variants,auditor=auditor,**({'mode':options['mode']} if options.get('mode','joint')!='joint' else {}))
     if 'vision' in selected_models(options.get('mode','joint')):
         load_dataset(Path(corpus)/'vision'/'dataset.jsonl')
     return run(corpus,models,vision_base,output,runner=runner,**options)

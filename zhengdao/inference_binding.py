@@ -42,8 +42,12 @@ def learning_record(job):
     """Read existing training artifacts; never infer completion from directory names."""
     job = Path(job)
     result = {'job': str(job.resolve()), 'identity': read_json(job/'job.json'), 'models': {}}
+    from .learning_run import selected_models
+    selected = selected_models(result['identity'].get('mode','joint'))
     for kind, weight, key in [('vision','adapter_model.safetensors','weights_sha256'),
                               ('generation','pytorch_lora_weights.safetensors','adapter_sha256')]:
+        if kind not in selected:
+            continue
         folder = job/kind
         if not (folder/'training.json').is_file():
             result['models'][kind] = {'status':'not_published'}

@@ -18,6 +18,8 @@ import numpy as np
 from PIL import Image
 
 from .engines import getjson
+from .cancellation import check, watch
+from .process_tree import spawn_options, stop_tree
 
 SD_SAFETENSORS=("text_encoder/model.fp16.safetensors","unet/diffusion_pytorch_model.fp16.safetensors",
                 "vae/diffusion_pytorch_model.fp16.safetensors","safety_checker/model.fp16.safetensors")
@@ -178,9 +180,11 @@ class ManagedVision:
     def chat(self,payload,context=3072):
         """Try CUDA offload, then smaller offload, then CPU in separate workers."""
         from .vision_gpu import candidates, free_cuda_mib
+        check()
         errors=[]
         for binary,layers in candidates(self.binary,self.model.stat().st_size,
                                         self.mmproj.stat().st_size,free_cuda_mib()):
+            check()
             print(f"视觉模型尝试 GPU 卸载层数：{layers}",flush=True)
             try:
                 return self._chat_worker(payload,context,binary,layers)
@@ -200,29 +204,27 @@ class ManagedVision:
               "--parallel","1","--api-key",token]
         # Strips inherited proxy variables for the private worker and forces CPU baseline portability.
         env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
-        child=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,cwd=binary.parent)
+        child=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,cwd=binary.parent, **spawn_options())
         try:
-            due=time.monotonic()+180
-            while time.monotonic()<due:
-                if child.poll() is not None:
-                    raise ValueError("本地看图引擎启动失败，请检查系统版本、模型或运行包。")
-                try:
-                    status=getjson(base,"/health",timeout=2)
-                    if status.get("status")=="ok":
-                        break
-                except ValueError:
-                    pass
-                time.sleep(.3)
-            else:
-                raise ValueError("本地看图模型加载超时。")
-            # API key is per launch, never persisted or returned to the browser.
-            return self.complete(base,token,payload)
+            with watch(child):
+                due=time.monotonic()+180
+                while time.monotonic()<due:
+                    if child.poll() is not None:
+                        raise ValueError("本地看图引擎启动失败，请检查系统版本、模型或运行包。")
+                    try:
+                        status=getjson(base,"/health",timeout=2)
+                        if status.get("status")=="ok":
+                            break
+                    except ValueError:
+                        pass
+                    time.sleep(.3)
+                else:
+                    raise ValueError("本地看图模型加载超时。")
+                # API key is per launch, never persisted or returned to the browser.
+                return self.complete(base,token,payload)
         finally:
             if child.poll() is None:
-                child.terminate()
-            try: child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill();child.wait()
+                stop_tree(child)
 
     @staticmethod
     def complete(base,token,payload):

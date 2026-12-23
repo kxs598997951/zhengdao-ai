@@ -7,9 +7,11 @@ import sys
 import tempfile
 from pathlib import Path
 from .process_tree import spawn_options, stop_tree
+from .cancellation import check, watch
 
 
 def run_stage(module, request, arrays=None, *, timeout=None):
+    check()
     import numpy as np
     from .xl_retry import StageError
     if timeout is None:
@@ -25,7 +27,8 @@ def run_stage(module, request, arrays=None, *, timeout=None):
             np.save(root/(name+'.npy'), array, allow_pickle=False)
         child = subprocess.Popen([sys.executable, '-m', module, str(root)], **spawn_options())
         try:
-            code = child.wait(timeout=timeout)
+            with watch(child):
+                code = child.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             raise StageError(f'模型子进程超过 {timeout:g} 秒，已停止；请检查日志或调整超时设置。', resource=False) from exc
         finally:

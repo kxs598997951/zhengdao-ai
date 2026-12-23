@@ -13,6 +13,7 @@ from PIL import Image
 
 from .core import Frame, bounds, checked_mask, compose, expand
 from .intent import validate_instruction
+from .cancellation import check
 from .scene_context import scene_context, planning_request
 
 from .semantic_tasks import PLAN, JUDGE, PLANNER, REVIEWER, task_spec, validate_image_count, response_schema, validate_answer, validate_task_answer
@@ -65,6 +66,7 @@ def structured(worker, system, text, images, fields):
 
 
 def run_task(worker, task, text, images):
+    check()
     spec = task_spec(task)
     validate_image_count(task, len(images))
     return validate_task_answer(task, structured(worker, spec.system, text, images, spec.fields))
@@ -96,6 +98,7 @@ class Editor:
         self.predictor = predictor
 
     def run(self, frame, instruction, mask=None, *, padding=None, reference=None, feather=0, match=True):
+        check()
         instruction = validate_instruction(instruction)
         if type(feather) is not int or not 0 <= feather <= 48:
             raise ValueError("内侧羽化须为 0–48 像素。")
@@ -130,6 +133,7 @@ class Editor:
         history, best = [], None
         remove = plan["operation"] == "remove"
         for attempt in range(2):
+            check()
             if not prompt.strip() or not prompt.isascii():
                 raise ValueError("看图模型未给出可用的英文生成提示。")
             seed = secrets.randbits(48)
@@ -168,6 +172,7 @@ class Editor:
                 break
             prompt = judge["revised_prompt"].strip() or prompt
             negative = judge["negative"]
+        check()
         choice, patch = best
         result = Frame(frame.rgb.copy(), frame.icc)
         result.rgb[region] = patch

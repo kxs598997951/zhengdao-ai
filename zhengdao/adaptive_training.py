@@ -130,10 +130,15 @@ def run_adaptive(footprint, attempt, *, inspect=None, cleanup=None, cuda_bf16=No
             result = attempt(plan)
         except (RuntimeError, MemoryError, NotImplementedError) as exc:
             if not recoverable(exc):
+                cleanup()
                 raise
             failures.append(f'{plan.device}/{plan.precision}/offload={plan.activation_offload}: {exc}')
         else:
             cleanup()
+            try:
+                print('training resources after cleanup:', inspect().status(), flush=True)
+            except Exception as exc:
+                print('resource probe failed:', exc, flush=True)
             return result
         # Outside except: release traceback-held tensors before measuring again.
         cleanup()

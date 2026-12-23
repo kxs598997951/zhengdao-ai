@@ -23,6 +23,7 @@ class Desktop:
         self.path = self.result = self.ticket = None
         self.mask = self.preview = self.photo = None
         self.busy = False
+        self.edit_cancel = None
         self.completions=queue.Queue()
         self.last = None
         root.title("正道的光 AI "+__version__+" | 本地客户端")
@@ -35,6 +36,9 @@ class Desktop:
                           ("高质量编辑",self.edit),("保存结果",self.save),
                           ("认可并保存学习样本",self.accept),("释放编辑结果",self.discard)]:
             b=ttk.Button(bar,text=label,command=fn); b.pack(side="left",padx=4); self.buttons.append(b)
+        self.cancel_button=ttk.Button(bar,text='取消修图',command=self.cancel_edit)
+        self.cancel_button.pack(side='left',padx=4)
+        self.cancel_button.state(['disabled'])
         self.brush=tk.IntVar(value=18)
         ttk.Label(bar,text="画笔").pack(side="left")
         ttk.Scale(bar,from_=3,to=80,variable=self.brush).pack(side="left")
@@ -77,6 +81,12 @@ class Desktop:
             return
         self.studio.personal.forget()
         self.root.destroy()
+
+    def cancel_edit(self):
+        if self.edit_cancel is not None:
+            self.edit_cancel.set()
+            self.cancel_button.state(['disabled'])
+            self.status.set('正在取消修图并清理资源……')
 
     def task(self, work, done):
         if self.busy: return
@@ -129,6 +139,9 @@ class Desktop:
 
     def finish(self,done,value,error):
         self.busy=False
+        if self.edit_cancel is not None:
+            self.edit_cancel = None
+            self.cancel_button.state(['disabled'])
         for b in self.buttons: b.state(["!disabled"])
         if error:
             self.status.set("未完成："+error)
@@ -192,6 +205,11 @@ class Desktop:
         except ValueError as exc: self.status.set(str(exc));return
         reference=self.reference.get()
         path,mask=self.path,self.mask.copy() if self.mask.getbbox() and options["padding"] is None else None
+        if self.busy: return
+        from .cancellation import scope, check
+        self.edit_cancel = threading.Event()
+        event = self.edit_cancel
+        self.cancel_button.state(['!disabled'])
         self.status.set("正在理解照片、生成及复核；详细资源信息见控制台。")
         def work():
             self.studio.personal.forget()
@@ -202,9 +220,22 @@ class Desktop:
             guard=self.actions.lease(self.actions.jobs.lock) if self.actions else nullcontext()
             if self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy()):
                 raise ValueError("模型训练或评估正在运行")
-            with guard:
-                editor=self.studio.require_editor(lambda msg:self.completions.put((None,msg,None)))
-                outcome=editor.run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
+            with guard, scope(event):
+                from .hardware import probe_isolated
+                try:
+                    editor=self.studio.require_editor(lambda msg:self.completions.put((None,msg,None)))
+                    outcome=editor.run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
+                    check()
+                finally:
+                    import gc
+                    gc.collect()
+                    try:
+                        remaining=probe_isolated().status()
+                        print('编辑结束后资源实测:',remaining,flush=True)
+                    except Exception as exc:
+                        print('编辑结束后资源检测失败:',exc,flush=True)
+            if event.is_set():
+                raise ValueError('用户已取消修图任务')
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
         def done(value):

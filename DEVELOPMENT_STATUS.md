@@ -501,3 +501,8 @@
 ## V0.1.8-dev.126
 - 阶段12 P0-3 收尾：启动器与原生客户端统一模型及学习目录解析，直接启动训练/评估子进程也初始化缓存；识别项目内旧 .zhengdao-ai，禁止多个有数据目录自动合并及模型/程序/数据重叠；不可用磁盘容量查询明确报错。F盘仅为示例，路径不写死。原数据及断点不迁移、不删除。
 - 实际执行：Linux 隔离目录 /mnt/data/zd_p03_close，合并前阶段定向测试，python -m unittest discover -s tests -q：66通过0失败0跳过（11.635秒）。本轮核心 storage 2c205f0daf63605e9740eac696b9715c3e289830、learning_jobs 292a68afc2fc9041512e76b6d97f6ed7d8c034ab、evaluation_jobs 66d6573716660a91a724c5b61ed077438056165d、test_storage_layout 8d7ae09067d3ef88ff1eef71741553d08f668936，与执行文件一致。部分依赖仍为隔离摘录或模拟训练/评估；bootstrap/desktop 完整启动、Windows、真实GPU、完整仓库回归及原地覆盖更新尚未验收。没有改变模型训练目标或激活候选，main不变。
+
+## V0.1.8-dev.127
+- 交付前收尾：增加源码 ZIP 安全覆盖工具（默认 dry-run、代码白名单、CRC 读取、版本防降级、拒绝路径穿越/链接/大小写冲突、原代码备份、普通异常回退）。不删除旧资源、不写 models/.venv/local-data/config.local.json 等目录。要求应用及训练完全关闭。
+- 本轮实际执行：Linux /mnt/data/zd_p03_close `python -m unittest discover -s tests -q` 66通过，0失败/跳过（11.613秒）；/mnt/data/zd_update_test `python -m unittest discover -s tests -v` 6通过，0失败/跳过（0.059秒）。更新器和测试执行文件 Git blob 哈希 b95628183556d0ac397205789c41cd5648088069、d198ec6390dd6bce7baec133991b2a84db3db8ee 与远端一致。更新测试使用临时模拟项目和真实 ZIP 文件，非真实 Windows 原目录。
+- 直接 git ls-remote 私有仓库 DNS 失败；完整仓库回归和真实源码 ZIP 覆盖 Windows 现有项目尚未验证，Linux 缺少 diffusers/transformers/peft 和 GPU 实机。未使用付费 CI、未启动任何后台任务、未改变模型权重或学习目标。main 不变。

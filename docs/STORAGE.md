@@ -26,3 +26,13 @@
 ## 原地更新
 
 更新时只覆盖程序代码、脚本和文档。保留 local-data、旧 .zhengdao-ai、models（包括 .part）、.venv、.bootstrap、logs、config.local.json、用户指定的外部数据目录。不要直接搬动含有绝对路径引用的已训练项目，迁移历史任务和注册表需独立验证。
+
+## 源码包保护更新（dev.127）
+
+关闭客户端及全部训练/评估进程。下载本分支指定提交的可信 GitHub 源码 ZIP（非模型安装包）。将新版 scripts/apply-update.py 解压到临时位置，使用现有项目的 Python 执行：
+
+```powershell
+& 'F:\ZhengdaoAI\.venv\Scripts\python.exe' 'F:\Downloads\apply-update.py' 'F:\Downloads\zhengdao-ai-source.zip' 'F:\ZhengdaoAI'
+```
+
+默认仅预览。确认目录和变更列表，再追加 `--apply`。工具按代码路径白名单处理，不复制 ZIP 根目录本身，不删除未列入源码的文件，不允许降级。被替换的原代码备份到 `.bootstrap/update-backups`。正常写入异常时尝试回退本次已覆盖代码；不保证断电、强杀或磁盘彻底故障时的事务回退，不替代备份。路径均按实际项目修改。工具须使用可信官方仓库源码 ZIP，不校验签名，不会自动检查 GUI 已退出。

@@ -192,6 +192,8 @@ def main():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=4096)
     a = p.parse_args()
+    from .storage import configure_cache
+    configure_cache()
     if (a.output.exists() or (a.steps is not None and a.steps < 1)
             or (a.epochs is not None and not 1 <= a.epochs <= 100) or a.max_tokens < 256):
         p.error("输出必须为新目录，训练步数及上下文预算必须有效。")

@@ -170,6 +170,7 @@ class LearningPanel:
                 self.field(p,role+'_'+key,title+caption,path='file')
         bar=ttk.Frame(p);bar.pack(fill='x')
         self.button(bar,'硬件检测',lambda:self.call('hardware'))
+        self.button(bar,'存储位置',lambda:self.call('storage',done=lambda value:messagebox.showinfo('存储位置',json.dumps(value,ensure_ascii=False,indent=2))))
         self.button(bar,'开始训练',self.start_training)
         self.button(bar,'恢复历史任务',lambda:self.call('resume',dict(name=self.vars['previous'].get())))
         self.button(bar,'取消训练',lambda:self.call('cancel_training',done=self.apply_training))

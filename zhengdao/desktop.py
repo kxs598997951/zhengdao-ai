@@ -275,13 +275,23 @@ class Desktop:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--models",type=Path,default=Path(__file__).resolve().parent.parent/"models")
-    parser.add_argument("--personal-dir",type=Path,default=Path.home()/".zhengdao-ai")
+    parser.add_argument("--personal-dir",type=Path,help="学习数据根目录；默认项目 local-data，兼容已有旧数据")
     parser.add_argument('--experimental-sam2', type=Path, help='本地可信 SAM2 checkpoint，仅实验测试')
     parser.add_argument('--sam2-config', default='configs/sam2.1/sam2.1_hiera_l.yaml')
     parser.add_argument('--sam2-device', choices=('cpu','cuda','mps'), default='cpu')
     parser.add_argument('--experimental-vision-base', type=Path)
     parser.add_argument('--experimental-vision-adapter', type=Path)
     args=parser.parse_args()
+    from .storage import data_root, configure_cache, describe
+    try:
+        args.personal_dir = data_root(explicit=args.personal_dir, models=args.models)
+        configure_cache()
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    import json
+    print('本地存储：',json.dumps(describe(args.personal_dir,args.models),ensure_ascii=False),flush=True)
+    if not args.personal_dir.is_relative_to(Path(__file__).resolve().parent.parent):
+        print('学习数据使用已有或指定的外部目录，不自动迁移。',flush=True)
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
         parser.error('候选视觉模型必须同时指定基础权重与适配器。')
     override = (args.experimental_vision_base, args.experimental_vision_adapter) if args.experimental_vision_adapter else None

@@ -184,7 +184,7 @@ def train_attempt(args, plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=Path(__file__).resolve().parent.parent/"models")
-    parser.add_argument("--personal-dir", type=Path, default=Path.home()/".zhengdao-ai")
+    parser.add_argument("--personal-dir", type=Path, help="个人学习数据根目录（默认自动解析）")
     parser.add_argument("--corpus", type=Path, help="Prepared corpus root; holdout is never loaded")
     parser.add_argument("--parent", type=Path, help="继承同一基础模型的历史生成适配器")
     parser.add_argument("--output", required=True, type=Path)
@@ -197,6 +197,12 @@ def main():
     parser.add_argument("--seed", default=42, type=int)
     args = parser.parse_args()
     try:
+        from .storage import data_root, configure_cache, stage_root
+        configure_cache()
+        if args.corpus is None:
+            args.personal_dir = data_root(explicit=args.personal_dir, models=args.models)
+        if args.cache_dir is None:
+            args.cache_dir = stage_root()
         train(args)
     except (ValueError, RuntimeError, OSError, KeyError, IndexError) as exc:
         parser.exit(1, f"训练未完成：{exc}\n")

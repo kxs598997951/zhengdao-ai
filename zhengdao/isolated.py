@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from .process_tree import spawn_options, stop_tree
 from .cancellation import check, watch
+from .storage import stage_root
 
 
 def run_stage(module, request, arrays=None, *, timeout=None):
@@ -18,7 +19,7 @@ def run_stage(module, request, arrays=None, *, timeout=None):
         timeout = float(os.environ.get('ZHENGDAO_STAGE_TIMEOUT', '3600'))
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError('模型任务超时设置必须为正数')
-    with tempfile.TemporaryDirectory(prefix='zhengdao-stage-') as temp:
+    with tempfile.TemporaryDirectory(prefix='zhengdao-stage-', dir=stage_root()) as temp:
         root = Path(temp)
         (root/'request.json').write_text(json.dumps(request, ensure_ascii=False), encoding='utf-8')
         for name, array in (arrays or {}).items():

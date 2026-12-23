@@ -101,7 +101,7 @@ class Registry:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--registry', type=Path, default=Path.home()/'.zhengdao-ai'/'generation_registry.json')
+    p.add_argument('--registry', type=Path, help='生成模型注册表（默认使用统一学习数据目录）')
     p.add_argument('--base', type=Path, required=True)
     sub = p.add_subparsers(dest='command', required=True)
     a = sub.add_parser('approve')
@@ -111,7 +111,8 @@ def main():
     sub.add_parser('activate').add_argument('version')
     sub.add_parser('rollback'); sub.add_parser('status')
     args = p.parse_args()
-    registry = Registry(args.registry,args.base)
+    from .storage import data_root
+    registry = Registry(args.registry or data_root()/'generation_registry.json',args.base)
     if args.command == 'approve':
         registry.approve(args.version,args.adapter,args.report,args.reviewer,args.notes)
     elif args.command == 'activate': registry.activate(args.version)

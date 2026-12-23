@@ -9,6 +9,9 @@ class NativeActions:
         self.lease, self.release = lease, release
 
     def dispatch(self, action, req):
+        if action == 'storage':
+            from .storage import describe
+            return describe(self.jobs.root.parent.parent,self.jobs.models)
         if action == 'job':
             return self.jobs.status(req.get('name'))
         if action == 'evaluation_status':

@@ -48,17 +48,8 @@ def run(args, *, env=None):
         raise subprocess.CalledProcessError(code,args)
 
 def configure_storage():
-    # Scope changes to this process tree, never change machine/user settings.
-    cache=TOOLS/"cache"
-    paths={"PIP_CACHE_DIR":cache/"pip","HF_HOME":cache/"huggingface",
-           "HF_HUB_CACHE":cache/"huggingface"/"hub","TORCH_HOME":cache/"torch",
-           "XDG_CACHE_HOME":cache,"TEMP":TOOLS/"temp","TMP":TOOLS/"temp",
-           "TMPDIR":TOOLS/"temp"}
-    for key,path in paths.items():
-        path.mkdir(parents=True,exist_ok=True)
-        os.environ[key]=str(path)
-    import tempfile
-    tempfile.tempdir=None
+    from zhengdao.storage import configure_cache
+    configure_cache(ROOT, tools=TOOLS)
     print(f"项目下载缓存及临时安装目录：{TOOLS}（不再使用默认 C 盘缓存）",flush=True)
     print(f"项目盘可用空间：{shutil.disk_usage(ROOT).free/1024**3:.1f} GiB",flush=True)
 

@@ -128,9 +128,12 @@ def run_adaptive(footprint, attempt, *, inspect=None, cleanup=None, cuda_bf16=No
         print('training policy:', plan.status(), flush=True)
         try:
             result = attempt(plan)
-        except (RuntimeError, MemoryError, NotImplementedError) as exc:
+        except BaseException as exc:
             if not recoverable(exc):
-                cleanup()
+                try:
+                    cleanup()
+                except Exception as cleanup_error:
+                    print('training cleanup failed:', cleanup_error, flush=True)
                 raise
             failures.append(f'{plan.device}/{plan.precision}/offload={plan.activation_offload}: {exc}')
         else:

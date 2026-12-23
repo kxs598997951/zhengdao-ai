@@ -466,3 +466,8 @@
 
 ## V0.1.8-dev.118
 - 阶段12 P0-1 定向回归：在 Linux 隔离目录 /mnt/data/dev117_check 实际执行 python -m unittest discover -s tests -v，8项通过，0失败/跳过；覆盖真实进程互斥、取消、超时、取消后下一任务正常运行及非OOM不重试。新增测试 blob 04a7e9d7e29030cd8b26a496904ecf51120d299a；被测源码与远端blob核对（isolated e90574e4a84ed7da3c61000e9c2ed663300c92aa、cancellation 1320a8bcf0055c3eb7f1cfe65824d1fdaaf1eb20、process_tree 94f1ef9906e6cbb4d7a33a22dc947fcb320c1617、job_guard 3c91e89152b396dfe1c848ec8cabe4d869eb6648、xl_retry 9d600accbf900deda4f62a9497b77f92261ad9c3）。非完整项目回归；私有仓库无法直接克隆，缺少diffusers/peft。Windows、嵌套进程树、完整训练和GUI仍未验收。未改变模型或训练目标，main不变。
+
+## V0.1.8-dev.119
+- 阶段12 P0-1：修复训练非资源异常的清理遗漏，保留原始异常；更新资源复测回归断言并验证清理执行。
+- 本轮真实执行：基线 dev.118 训练适配测试4通过1失败（探测次数预期2、实际3）；修复后 Linux /mnt/data/dev117_check 中 python -m unittest discover -s tests -v 共13通过0失败0跳过，含CPU小型线性层真实反向传播及权重更新、真实进程取消和锁互斥。修改源码blob 167a3366a23f2ff56d45937b3c84d3456055b67e、测试blob cbeb247b9083bdd2a95f9196c2b02aadd5be1d8d，远端一致后提交。
+- 仍未完成Windows/GPU实机、完整仓库回归、嵌套独立进程组及训练/评估取消集成验证。没有改变训练目标、权重或模型选择规则。main不变。

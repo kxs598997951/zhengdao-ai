@@ -4,7 +4,7 @@ from zhengdao.adaptive_training import Footprint, TrainingPlan, plans, run_adapt
 
 
 def hw(device='cuda', vram=5.8, ram=10.0):
-    return SimpleNamespace(device=device, free_vram=vram, free_ram=ram)
+    return SimpleNamespace(device=device, free_vram=vram, free_ram=ram, status=lambda: dict(device=device, free_vram=vram, free_ram=ram))
 
 
 class AdaptiveTraining(unittest.TestCase):
@@ -29,13 +29,15 @@ class AdaptiveTraining(unittest.TestCase):
             return 'same-model-candidate'
         self.assertEqual(run_adaptive(Footprint(5,6.5),attempt,inspect=inspect,cleanup=lambda:clean.append(1),cuda_bf16=True),'same-model-candidate')
         self.assertEqual([p.device for p in seen],['cuda','cpu'])
-        self.assertEqual(len(probes),2)
+        self.assertEqual(len(probes),3)
         self.assertEqual(len(clean),2)
 
     def test_nonresource_error_not_hidden(self):
+        clean = []
         def attempt(plan): raise ValueError('bad data')
         with self.assertRaisesRegex(ValueError,'bad data'):
-            run_adaptive(Footprint(1,1),attempt,inspect=hw,cleanup=lambda:None,cuda_bf16=True)
+            run_adaptive(Footprint(1,1),attempt,inspect=hw,cleanup=lambda:clean.append(1),cuda_bf16=True)
+        self.assertEqual(clean,[1])
         def oom(plan): raise MemoryError('exhausted')
         with self.assertRaisesRegex(RuntimeError,'相同模型训练未完成'):
             run_adaptive(Footprint(5,6.5),oom,inspect=hw,cleanup=lambda:None,cuda_bf16=True)

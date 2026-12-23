@@ -6,36 +6,70 @@ import numpy as np
 
 
 
-class InvalidContour(ValueError):
+class InvalidGeometry(ValueError):
+    """Unusable coordinates, never an authorized mask."""
+
+
+class InvalidContour(InvalidGeometry):
     """Geometry rejected before any image edit."""
+
+
+def _simple_contour(points):
+    # Repeated closing points and consecutive quantized pixels are harmless;
+    # repeated non-adjacent points or crossing segments are not.
+    clean=[]
+    for p in map(tuple,points):
+        if not clean or p!=clean[-1]:
+            clean.append(p)
+    if len(clean)>1 and clean[0]==clean[-1]:
+        clean.pop()
+    contour=np.asarray(clean,np.int32)
+    if len(clean)<3 or cv2.contourArea(contour)<1:
+        raise InvalidContour("定位轮廓面积无效。")
+    if len(set(clean))!=len(clean):
+        raise InvalidContour("定位轮廓存在非相邻重复点。")
+    def side(a,b,c):
+        return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    def on(a,b,p):
+        return min(a[0],b[0])<=p[0]<=max(a[0],b[0]) and min(a[1],b[1])<=p[1]<=max(a[1],b[1])
+    def intersects(a,b,c,d):
+        p,q,r,t=side(a,b,c),side(a,b,d),side(c,d,a),side(c,d,b)
+        return ((p*q<0 and r*t<0) or (p==0 and on(a,b,c)) or (q==0 and on(a,b,d))
+                or (r==0 and on(c,d,a)) or (t==0 and on(c,d,b)))
+    n=len(clean)
+    for i in range(n):
+        for j in range(i+1,n):
+            if j==i+1 or (i==0 and j==n-1):
+                continue
+            if intersects(clean[i],clean[(i+1)%n],clean[j],clean[(j+1)%n]):
+                raise InvalidContour("定位轮廓存在交叉边。")
+    return contour
 
 
 def polygon_mask(shape, encoded):
     h,w=shape
     if not isinstance(encoded,str) or len(encoded)>4096:
-        raise ValueError("定位坐标无效。")
+        raise InvalidGeometry("定位坐标无效。")
     try:
         polygons=json.loads(encoded)
     except (ValueError,TypeError) as exc:
-        raise ValueError("定位坐标无法解析。") from exc
+        raise InvalidGeometry("定位坐标无法解析。") from exc
     if not isinstance(polygons,list) or not 1<=len(polygons)<=8:
-        raise ValueError("定位区域数量无效。")
+        raise InvalidGeometry("定位区域数量无效。")
     mask=np.zeros((h,w),np.uint8)
     for poly in polygons:
         if not isinstance(poly,list) or not 3<=len(poly)<=40:
-            raise ValueError("定位轮廓点数量无效。")
+            raise InvalidGeometry("定位轮廓点数量无效。")
         points=[]
         for p in poly:
             if not isinstance(p,list) or len(p)!=2 or any(type(n) is not int or not 0<=n<=1000 for n in p):
-                raise ValueError("定位坐标越界。")
+                raise InvalidGeometry("定位坐标越界。")
             points.append([round(p[0]*(w-1)/1000),round(p[1]*(h-1)/1000)])
-        contour=np.array(points,np.int32)
-        if cv2.contourArea(contour)<1:
-            raise InvalidContour("定位轮廓面积无效。")
+        contour=_simple_contour(points)
         cv2.fillPoly(mask,[contour],1)
     count=cv2.countNonZero(mask)
     if count<4 or count==h*w:
-        raise ValueError("局部生成选区无效：需要有效编辑区域及未编辑的场景上下文。")
+        raise InvalidGeometry("局部生成选区无效：需要有效编辑区域及未编辑的场景上下文。")
     return mask.astype(bool)
 
 

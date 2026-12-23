@@ -41,6 +41,6 @@ def run_stage(module, request, arrays=None, *, timeout=None):
         report = json.loads(report_path.read_text(encoding='utf-8'))
         if code or not report.get('ok'):
             raise StageError(report.get('error') or f'模型子进程失败（{code}）',
-                             resource=report.get('resource') is True)
+                             resource=report.get('resource') is True, code=report.get('code'))
         result = root/'result.npy'
         return report, np.load(result, allow_pickle=False) if result.is_file() else None

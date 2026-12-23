@@ -26,13 +26,18 @@ class AutoSAM2:
         if not verified(self.root):
             raise ValueError('SAM2 模型缺失或校验不通过，请使用启动器补齐模型；未修改原图。')
         errors=[]
-        for device in device_candidates(probe_isolated()):
+        for attempt,device in enumerate(device_candidates(probe_isolated())):
             check()
+            if attempt and device not in device_candidates(probe_isolated()):
+                raise StageError('SAM2 降级前资源不足',resource=True)
             print('SAM2 分割独立进程：'+device,flush=True)
             try:
                 _,mask=run_stage('zhengdao.sam_worker',{'model':str(self.root.resolve()),'device':device},
                                  {'rgb':rgb,'mask':proposal},timeout=900)
             except StageError as exc:
+                if exc.code=='mask_rejected':
+                    from .sam_segmentation import SegmentationRejected
+                    raise SegmentationRejected(str(exc)) from exc
                 if not exc.resource:
                     raise
                 errors.append(str(exc));continue

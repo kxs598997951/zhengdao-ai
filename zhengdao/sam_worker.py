@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
-from .sam_segmentation import bounded_refine
+from .sam_segmentation import bounded_refine, SegmentationRejected
 
 
 class TransformersSAM2:
@@ -43,7 +43,8 @@ def main(root):
         np.save(root/'result.npy',result,allow_pickle=False)
         report={'ok':True,'device':request['device']}
     except Exception as exc:
-        report={'ok':False,'error':str(exc),'resource':resource_failure(exc)}
+        report={'ok':False,'error':str(exc),'resource':resource_failure(exc),
+                'code':'mask_rejected' if isinstance(exc,SegmentationRejected) else 'runtime_failure'}
     (root/'report.json').write_text(json.dumps(report,ensure_ascii=False),encoding='utf-8')
     return 0 if report['ok'] else 1
 

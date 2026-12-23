@@ -41,3 +41,13 @@ class BoundedSAM(unittest.TestCase):
         self.assertEqual(device_candidates(SimpleNamespace(device='cuda',free_ram=9.65,free_vram=5.01)),('cuda','cpu'))
         self.assertEqual(device_candidates(SimpleNamespace(device='cuda',free_ram=5,free_vram=1)),('cpu',))
         with self.assertRaises(ValueError): device_candidates(SimpleNamespace(device='cpu',free_ram=3))
+
+    def test_no_join_disjoint(self):
+        mask=np.zeros((100,100),bool);mask[20:60,20:40]=True;mask[20:60,42:60]=True
+        rgb=np.repeat((mask.astype(np.uint8)*255)[:,:,None],3,axis=2)
+        class Bridge(Predictor):
+            def predict(self,point_coords,point_labels,box,multimask_output):
+                x,y,X,Y=box.astype(int);m=np.zeros(self.rgb.shape[:2],bool)
+                m[y:Y+1,max(0,x-2):X+3]=True
+                return np.stack([m]),np.array([.99]),None
+        with self.assertRaises(ValueError): bounded_refine(rgb,mask,Bridge())

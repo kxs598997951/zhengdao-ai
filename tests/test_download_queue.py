@@ -95,10 +95,10 @@ class QueueTests(unittest.TestCase):
             calls.append(dst.name)
             if dst.name=="blocked":
                 raise OSError("403")
-        with patch.object(assets,"weights_for",return_value=rows),patch.object(assets,"download",side_effect=attempt),patch.object(assets,"install_runtime",side_effect=lambda *a,**kw:calls.append("runtime")),patch.object(assets,"training_weights",side_effect=lambda *a:[]):
+        with patch("zhengdao.sam_assets.prepare_configs"),patch.object(assets,"weights_for",return_value=rows),patch.object(assets,"download",side_effect=attempt),patch.object(assets,"install_runtime",side_effect=lambda *a,**kw:calls.append("runtime")),patch.object(assets,"training_weights",side_effect=lambda *a:[]):
             with self.assertRaises(PreparationIncomplete):
                 assets.prepare(self.root,quality=True,training=True)
-        self.assertEqual(calls,["blocked","ok","runtime","blocked"])
+        self.assertEqual(calls,["blocked","ok","model.safetensors","runtime","blocked"])
         for marker in (".full-ready",".quality-ready",".training-ready"):
             self.assertFalse((self.root/marker).exists())
 

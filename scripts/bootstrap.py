@@ -143,7 +143,7 @@ def signature(kind):
         h.update(path.read_bytes())
     return h.hexdigest()
 
-IMPORTS="import PIL, numpy, cv2, onnxruntime, torch, transformers, diffusers, accelerate, peft, psutil, huggingface_hub, safetensors; from transformers import Qwen3VLForConditionalGeneration; from diffusers import StableDiffusionXLInpaintPipeline"
+IMPORTS="import PIL, numpy, cv2, onnxruntime, torch, transformers, diffusers, accelerate, peft, psutil, huggingface_hub, safetensors; from transformers import Qwen3VLForConditionalGeneration, Sam2Model, Sam2Processor; from diffusers import StableDiffusionXLInpaintPipeline"
 PROBES={
     "cuda":"import torch; assert torch.version.cuda is not None and torch.cuda.is_available(), 'CUDA unavailable'; print(torch.cuda.get_device_name()); print(torch.ones(1,device='cuda').sum().item()); torch.cuda.synchronize()",
     "mps":"import torch; assert torch.backends.mps.is_available(), 'Metal unavailable'; print(torch.ones(1,device='mps').sum().item())",
@@ -178,6 +178,37 @@ def record_dependencies(kind):
     tmp.write_text(json.dumps({"fingerprint":signature(kind),"backend":kind,
                               "python":sys.version.split()[0]}),encoding="utf-8")
     tmp.replace(stamp)
+
+def prepare_sam2_runtime(kind,offline=False):
+    probe="import torch, torchvision; assert torchvision.extension._has_ops(); print(torchvision.__version__)"
+    if kind=="cuda":
+        probe+="; assert torchvision.extension._check_cuda_version()!=-1"
+    if check([PY,"-c",probe]):
+        print("复用已兼容 torchvision 运行时。",flush=True)
+        return
+    if offline:
+        raise RuntimeError("离线模式缺少兼容的 torchvision；请联网补齐一次。")
+    if sys.prefix==sys.base_prefix:
+        raise RuntimeError("请使用项目虚拟环境安装 torchvision。")
+    from zhengdao.sam_dependencies import wheel_for
+    version=metadata.version("torch")
+    cuda_version=None
+    if kind=="cuda" and "+" not in version:
+        cuda_version=subprocess.check_output([PY,"-c","import torch; print(torch.version.cuda)"],
+                                            text=True,encoding="utf-8",timeout=30).strip()
+    requirement,index=wheel_for(version,kind,platform.system(),cuda_version)
+    indices=[index]
+    mirror=None
+    if mirrors_enabled() and index.endswith("/cu128"):
+        indices=[PYPI_MIRROR,index]
+        mirror="https://mirrors.aliyun.com/pytorch-wheels/cu128/"
+    elif mirrors_enabled() and index==PYPI:
+        indices=[PYPI_MIRROR,PYPI]
+    # Install only the matching torchvision wheel. Never replace working torch.
+    cmd=[PY,"-m","pip","install","--disable-pip-version-check","--only-binary=:all:","--no-deps","--force-reinstall"]
+    install_packages(cmd,[requirement],indices,wheel_mirror=mirror)
+    run([PY,"-c",probe])
+
 
 def install_dependencies(kind,offline=False):
     # The previous stamp is only a record. Actual versions and runtime tests
@@ -217,6 +248,7 @@ def install_dependencies(kind,offline=False):
             raise RuntimeError("安装后仍有依赖冲突："+ "; ".join(remaining))
     else:
         print("依赖版本已满足，无需联网安装。",flush=True)
+    prepare_sam2_runtime(kind,offline)
     # Versions alone are insufficient: check actual imports and accelerator kernel.
     try:
         run([PY,"-c",IMPORTS])

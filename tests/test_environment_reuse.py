@@ -51,14 +51,14 @@ class ReuseTests(unittest.TestCase):
 
     def test_compatible_installed_deps_no_stamp_no_download(self):
         # A first-run install can have no fingerprint but all dependencies already installed.
-        with tempfile.TemporaryDirectory() as d,patch.object(bootstrap,"TOOLS",Path(d)),patch.object(bootstrap,"dependency_problems",return_value=[]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=True),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
+        with tempfile.TemporaryDirectory() as d,patch.object(bootstrap,"TOOLS",Path(d)),patch.object(bootstrap,"dependency_problems",return_value=[]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=True),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"prepare_sam2_runtime"),patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
             bootstrap.install_dependencies("cuda")
             self.assertEqual(run.call_count,2)
             self.assertTrue(all(c.args[0][1]=="-c" for c in run.call_args_list))
             self.assertTrue((Path(d)/"dependencies.json").exists())
 
     def test_only_missing_non_torch_dependencies_trigger_install(self):
-        with patch.object(bootstrap,"dependency_problems",side_effect=[["peft: missing"],["peft: missing"],[]]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=True),patch.object(bootstrap.sys,"prefix","/project/.venv"),patch.object(bootstrap,"record_dependencies"),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
+        with patch.object(bootstrap,"dependency_problems",side_effect=[["peft: missing"],["peft: missing"],[]]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=True),patch.object(bootstrap.sys,"prefix","/project/.venv"),patch.object(bootstrap,"record_dependencies"),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"prepare_sam2_runtime"),patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
             bootstrap.install_dependencies("cuda")
             pip_calls=[c.args[0] for c in run.call_args_list if "-m" in c.args[0]]
             self.assertEqual(len(pip_calls),1)
@@ -67,7 +67,7 @@ class ReuseTests(unittest.TestCase):
             self.assertNotIn("--force-reinstall",pip_calls[0])
 
     def test_incompatible_torch_build_only_repaired_if_needed(self):
-        with patch.object(bootstrap,"dependency_problems",side_effect=[[],[],[]]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=False),patch.object(bootstrap.sys,"prefix","/project/.venv"),patch.object(bootstrap.shutil,"disk_usage",return_value=SimpleNamespace(free=100*1024**3)),patch.object(bootstrap,"record_dependencies"),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
+        with patch.object(bootstrap,"dependency_problems",side_effect=[[],[],[]]),patch.object(bootstrap,"torch_compatible",return_value=True),patch.object(bootstrap,"torch_cuda_build",return_value=False),patch.object(bootstrap.sys,"prefix","/project/.venv"),patch.object(bootstrap.shutil,"disk_usage",return_value=SimpleNamespace(free=100*1024**3)),patch.object(bootstrap,"record_dependencies"),patch.object(bootstrap,"run") as run,patch.object(bootstrap,"prepare_sam2_runtime"),patch.object(bootstrap,"pip_progress_mode",return_value="raw"):
             bootstrap.install_dependencies("cuda")
             pip_calls=[c.args[0] for c in run.call_args_list if "-m" in c.args[0]]
             self.assertEqual(len(pip_calls),1)

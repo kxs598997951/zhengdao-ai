@@ -3,6 +3,10 @@ import cv2
 import numpy as np
 
 
+class SegmentationRejected(ValueError):
+    """A valid model invocation could not produce a safe semantic mask."""
+
+
 def prompts(region, support):
     distance = cv2.distanceTransform(region.astype(np.uint8), cv2.DIST_L2, 5)
     y, x = np.unravel_index(distance.argmax(), region.shape)
@@ -50,7 +54,7 @@ def choose_mask(masks, scores, region, support, points, labels):
         iou = overlap/(size+extra)
         ranked.append((iou, float(scores[i]), i))
     if not ranked:
-        raise ValueError('SAM2 未找到符合语义边界和保护约束的候选区域')
+        raise SegmentationRejected('SAM2 未找到符合语义边界和保护约束的候选区域')
     return masks[max(ranked)[2]]
 
 
@@ -62,13 +66,13 @@ def bounded_refine(rgb, proposal, predictor):
     h,w=proposal.shape
     count, components, stats, _ = cv2.connectedComponentsWithStats(proposal.astype(np.uint8), connectivity=8)
     if count > 65:
-        raise ValueError('定位区域过度碎片化，无法安全分割')
+        raise SegmentationRejected('定位区域过度碎片化，无法安全分割')
     result = np.zeros_like(proposal)
     try:
         for i in range(1,count):
             x,y,cw,ch,area = (int(v) for v in stats[i])
             if area < 4:
-                raise ValueError('目标区域过小，无法可靠分割')
+                raise SegmentationRejected('目标区域过小，无法可靠分割')
             pad=max(24, min(256, round(max(cw,ch)*.18)))
             sl=(slice(max(0,y-pad),min(h,y+ch+pad)),slice(max(0,x-pad),min(w,x+cw+pad)))
             local=components[sl]==i
@@ -94,10 +98,18 @@ def bounded_refine(rgb, proposal, predictor):
             # Revalidate on source pixels: interpolation must not grow a thin region excessively.
             overlap=int((chosen & local).sum()); extra=int((chosen & ~local).sum())
             if overlap < .60*area or extra > .35*area:
-                raise ValueError('SAM2 全分辨率映射超出语义范围')
+                raise SegmentationRejected('SAM2 全分辨率映射超出语义范围')
+            # A refinement must not join disjoint semantic components or cross
+            # the original-pixel tolerance band after resampling.
+            outside=cv2.distanceTransform((~local).astype(np.uint8),cv2.DIST_L2,5)
+            if np.any(chosen & (outside>radius/scale+1)):
+                raise SegmentationRejected('SAM2 全分辨率选区越过允许边界')
+            neighbours=((components[sl]>0)&~local)|result[sl]
+            if np.any(chosen & cv2.dilate(neighbours.astype(np.uint8),np.ones((3,3),np.uint8)).astype(bool)):
+                raise SegmentationRejected('SAM2 候选连接了独立目标，已拒绝')
             result[sl] |= chosen
     finally:
         predictor.reset_predictor()
     if result.sum()<4 or result.all():
-        raise ValueError('SAM2 最终选区无效')
+        raise SegmentationRejected('SAM2 最终选区无效')
     return result

@@ -2,9 +2,10 @@
 
 
 class StageError(ValueError):
-    def __init__(self, message, resource=False):
+    def __init__(self, message, resource=False, code=None):
         super().__init__(message)
         self.resource = resource
+        self.code = code
 
 
 def resource_failure(exc):

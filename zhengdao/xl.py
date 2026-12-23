@@ -35,6 +35,19 @@ def model_inputs(rgb, mask, compact=False):
     return Image.fromarray(image), Image.fromarray(m), (x, y, x+nw, y+nh)
 
 
+def edit_policy(resources, adapter=None, mode="full"):
+    # Disk streaming avoids materializing the ~4.78 GiB UNet in host RAM.
+    # Reserve 6 GiB for text encoders, VAE, worker and OS. No LoRA on disk.
+    if (resources.device == "cuda" and resources.total_ram >= 15
+            and (resources.free_vram or 0) >= 2.5 and 6 <= resources.free_ram < 7.5
+            and not adapter and mode in ("full", "disk")):
+        return "disk"
+    if (resources.device == "cuda" and resources.total_ram >= 15
+            and not adapter and resources.free_ram < 7.5 and mode in ("full", "disk")):
+        raise ValueError(f"SDXL 磁盘卸载需要可用内存 6 GiB 和空闲显存 2.5 GiB，当前为 {resources.free_ram:.2f} / {resources.free_vram or 0:.2f} GiB。请释放资源后重新点击高质量编辑。")
+    return schedule(resources, retry=mode != "full")
+
+
 class XL:
     def __init__(self, path, adapter=None):
         self.path = Path(path)
@@ -129,5 +142,17 @@ class XL:
 
         if mode not in ('full', 'offload', 'disk', 'compact', 'int8'):
             raise ValueError('Invalid SDXL retry mode')
-        return sample(schedule(probe(), retry=mode != 'full'))
+        policy = edit_policy(probe(), self.adapter, mode)
+        if policy == "disk":
+            mode = "disk"
+            print("可用内存偏低，尝试 SDXL 磁盘卸载（实验性，速度较慢）。", flush=True)
+            try:
+                return sample(policy)
+            except Exception as exc:
+                # Other modes need more RAM. Do not hide a disk space/OOM error behind their gates.
+                from .xl_retry import resource_failure
+                if resource_failure(exc):
+                    raise StageError(f"低内存磁盘卸载失败：{exc}。请释放内存后重试。") from exc
+                raise
+        return sample(policy)
 

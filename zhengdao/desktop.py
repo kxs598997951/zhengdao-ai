@@ -192,7 +192,6 @@ class Desktop:
         self.status.set("正在理解照片、生成及复核；详细资源信息见控制台。")
         def work():
             self.studio.personal.forget()
-            if not self.studio.editor:raise ValueError("高质量模型未启用或不完整。")
             frame=load_image_file(path)
             if frame.rgb.shape[:2]!=self.shape:raise ValueError("原图尺寸已变化，请重新打开。")
             area=np.asarray(mask.resize(frame.rgb.shape[1::-1],Image.Resampling.NEAREST))>0 if mask is not None else None
@@ -201,7 +200,7 @@ class Desktop:
             if self.actions and (self.actions.jobs.busy() or self.actions.evaluations.busy()):
                 raise ValueError("模型训练或评估正在运行")
             with guard:
-                outcome=self.studio.editor.run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
+                outcome=self.studio.require_editor().run(frame,instruction,area,reference=self.studio.personal.nearest(frame) if reference else None,**options)
             ticket=self.studio.personal.remember(outcome)
             return ticket,Image.fromarray(thumbnail(outcome.result.rgb,900)).copy(),outcome.report
         def done(value):

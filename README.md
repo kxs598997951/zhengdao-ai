@@ -1,6 +1,6 @@
-# 正道的光 AI · V0.1.8-dev.110
+# 正道的光 AI · V0.1.8-dev.111
 
-**当前版本：研发测试版 V0.1.8-dev.110（feature/learning-core）** · [版本更新记录](CHANGELOG.md) · [版本维护约定](docs/VERSIONING.md)
+**当前版本：研发测试版 V0.1.8-dev.111（feature/learning-core）** · [版本更新记录](CHANGELOG.md) · [版本维护约定](docs/VERSIONING.md)
 
 版本号表示代码迭代，不表示真实 GPU 训练或产品交付已经验收。
 

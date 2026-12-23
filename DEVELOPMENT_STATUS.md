@@ -434,3 +434,7 @@
 ## V0.1.8-dev.110 — 自动选区坐标
 - 本地 llama.cpp 定位请求约束为嵌套整数数组，增加定位输出预算，回写原有字符串契约；保留置信度、范围、面积及独立选区复核，错误提示画笔路径。不按物件硬编码，不修改训练或激活逻辑。
 - Linux 专项 test_locator、test_semantic_tasks、test_raw_input、test_bootstrap 共25项通过，0失败0跳过，修改的生产模块编译通过。模型答复模拟，未实测 Windows、llama.cpp 约束、真实定位或生成。下一步原机复测原片及自动选区。
+
+## V0.1.8-dev.111 — 内存波动与本地 SDXL 复用
+- 启动评估未选择下载 SDXL 时，CUDA/Metal 仍按清单只读校验已有权重，客户端区分缺件与资源不足。点击编辑及生成时重新检查资源。CUDA 总内存至少15 GiB、可用6至不足7.5 GiB、空闲显存至少2.5 GiB 时，基础 SDXL 试用已有磁盘流式卸载，保留原分辨率策略，不自动启用适配器。6 GiB 是实验性预算，无实机保证。
+- Linux 七组 test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 共41通过，0失败0跳过。已编译改动模块。硬件及模型模拟，未做全量回归。未修改物件语义和训练逻辑；下一步在 Windows 验证真实磁盘卸载、定位及生成。

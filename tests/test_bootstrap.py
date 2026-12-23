@@ -107,6 +107,21 @@ class ProvisionTests(unittest.TestCase):
             asset.return_value.prepare.assert_called_once_with(self.root/"models",quality=False,training=True,offline=True,profile={"vision":"qwen4","sdxl":False,"hardware":{"device":"cpu","total_ram":16,"free_ram":10},"verified":False})
 
 
+class LocalQualityCheck(unittest.TestCase):
+    def test_verify_without_fetching(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(assets,"ROOT",Path(tmp)), patch.object(assets,"download") as download:
+            root = Path(tmp)
+            (root/"quality.lock.json").write_text(json.dumps([["sdxl","repo","rev","file",3,hashlib.sha256(b"abc").hexdigest()]]))
+            (root/"sdxl").mkdir()
+            path = root/"sdxl"/"file"
+            self.assertIn("sdxl/file",assets.local_xl_problem(root))
+            path.write_bytes(b"abd")
+            self.assertTrue(assets.local_xl_problem(root))
+            path.write_bytes(b"abc")
+            self.assertFalse(assets.local_xl_problem(root))
+            download.assert_not_called()
+
+
 class RawSetup(unittest.TestCase):
     def test_missing_in_venv(self):
         with patch.object(bootstrap.sys, "prefix", "test-venv"), patch.object(bootstrap.importlib.util,"find_spec",return_value=None), patch.object(bootstrap,"install_packages") as install, patch.object(bootstrap,"run") as verify:

@@ -424,13 +424,28 @@ def prepare_group(models,rows,label,offline=False,*,queue):
                      size,sha,offline,health=queue.health,catalog=queue.catalog)
         queue.task(key,action,size)
 
+def local_xl_problem(models):
+    """Verify existing files without repairing, deleting or downloading anything."""
+    rows = json.loads((ROOT/"quality.lock.json").read_text(encoding="utf-8"))
+    if not rows:
+        return "SDXL 文件清单为空"
+    for group, _, _, name, size, sha in rows:
+        path = models/group/name
+        try:
+            if not check(path, size, sha):
+                return f"{group}/{name} 缺失或校验失败"
+        except OSError as exc:
+            return f"{name} 无法读取：{exc}"
+    return ""
+
+
 def prepare(models,quality=True,training=False,offline=False,profile=None):
     models.mkdir(parents=True,exist_ok=True)
     queue=DownloadQueue(models,offline)
     # No old success marker can represent the current integrity recheck.
     for marker in (".full-ready",".quality-ready",".training-ready"):
         (models/marker).unlink(missing_ok=True)
-    print(f"本次视觉模型：{profile['vision'] if profile else 'qwen4'}；SDXL：{quality}。保留其他模型及断点。",flush=True)
+    print(f"本次视觉模型：{profile['vision'] if profile else 'qwen4'}；本次允许补齐 SDXL：{quality}。保留其他模型及断点。",flush=True)
     if not training:
         print("本次只准备编辑所需资源，不下载原始训练权重。",flush=True)
     prepare_group(models,weights_for(models,quality,False,offline,profile=profile),"推理模型",offline,queue=queue)
@@ -457,6 +472,13 @@ def prepare(models,quality=True,training=False,offline=False,profile=None):
         except (OSError, ValueError, PreparationIncomplete, zipfile.BadZipFile) as exc:
             print("CUDA 视觉运行时未准备完成，保留 CPU 备用："+str(exc),flush=True)
     if profile is not None:
+        profile = dict(profile)
+        if not quality and profile["hardware"]["device"] in ("cuda","mps"):
+            print("检查本地 SDXL（仅校验，不下载）…", flush=True)
+            problem = local_xl_problem(models)
+            profile["local_sdxl"] = not problem
+            profile["sdxl_problem"] = problem
+            print(problem or "本地 SDXL 校验通过，编辑时重新评估资源。", flush=True)
         target = models/".deployment.json"
         tmp = target.with_suffix(".tmp")
         tmp.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")

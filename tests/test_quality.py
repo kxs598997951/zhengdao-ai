@@ -147,3 +147,37 @@ class Quality(unittest.TestCase):
             schedule(Resources("cuda", "test", 16, 3, 12, 10))
         with self.assertRaises(ValueError):
             schedule(Resources("cpu", "test", 32, 23))
+
+
+class LocalQualityReuse(unittest.TestCase):
+    def test_edit_rechecks_resources(self):
+        from unittest.mock import patch
+        from zhengdao.service import Studio
+        from zhengdao.xl import XL_FILES, edit_policy
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/".deployment.json").write_text(json.dumps(dict(vision="qwen",sdxl=False,local_sdxl=True)))
+            for name in XL_FILES:
+                p = root/"sdxl"/name
+                p.parent.mkdir(exist_ok=True,parents=True)
+                p.touch()
+            studio = Studio(root,root/"data",vision_worker=object())
+            low = Resources("cuda","test",15.78,7.22,6,5.01)
+            high = Resources("cuda","test",15.78,8,6,5)
+            small = Resources("cuda","test",15.78,4,6,5)
+            self.assertEqual(edit_policy(low),"disk")
+            self.assertEqual(edit_policy(high),"sequential")
+            with patch("zhengdao.service.probe_isolated",side_effect=[small,low,high]):
+                with self.assertRaisesRegex(ValueError,"内存"):
+                    studio.require_editor()
+                self.assertIs(studio.require_editor(),studio.editor)
+                self.assertIs(studio.require_editor(),studio.editor)
+            p.unlink()
+            with self.assertRaisesRegex(ValueError,"缺少模型文件"):
+                Studio(root,root/"data",vision_worker=object()).require_editor()
+
+    def test_disk_limits(self):
+        from zhengdao.xl import edit_policy
+        for ram,vram,adapter in [(5.99,5,None),(7,2,None),(7,5,"adapter")]:
+            with self.assertRaises(ValueError):
+                edit_policy(Resources("cuda","test",16,ram,6,vram),adapter)

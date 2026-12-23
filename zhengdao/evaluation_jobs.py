@@ -6,6 +6,7 @@ import sys
 import uuid
 from pathlib import Path
 from .job_guard import lease, occupied
+from .process_tree import spawn_options, stop_tree
 
 
 def save(path, value):
@@ -54,11 +55,20 @@ class Evaluations:
         save(self.root/'latest.json', dict(id=ident))
         try:
             with (folder/'evaluation.log').open('wb') as log:
-                self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.evaluation_jobs',str(folder)], stdout=log, stderr=subprocess.STDOUT)
+                self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.evaluation_jobs',str(folder)], stdout=log, stderr=subprocess.STDOUT, **spawn_options())
         except OSError as exc:
             save(folder/'state.json',dict(status='failed',error=str(exc)))
             raise
         return self.status(ident)
+
+    def cancel(self):
+        if not self.busy():
+            raise ValueError('没有本客户端可取消的评估任务')
+        stop_tree(self.process)
+        folder = self.folder(self.current)
+        if read(folder/'state.json')['status'] in ('queued', 'running'):
+            save(folder/'state.json', dict(status='interrupted', error='用户取消'))
+        return self.status(self.current)
 
     def status(self, ident=None):
         if ident is None:

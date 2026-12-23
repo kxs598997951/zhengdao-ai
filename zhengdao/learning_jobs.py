@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from .job_guard import lease, occupied
+from .process_tree import spawn_options, stop_tree
 
 
 class Jobs:
@@ -47,7 +48,7 @@ class Jobs:
         folder.mkdir(parents=True,exist_ok=False)
         (folder/'request.json').write_text(json.dumps(config,ensure_ascii=False),encoding='utf-8')
         with (folder/'train.log').open('wb') as log:
-            self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT)
+            self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT, **spawn_options())
         self.job = name
         return self.status(name)
 
@@ -57,10 +58,18 @@ class Jobs:
         folder = self.root/name
         if (folder/'result.json').exists():
             raise ValueError('已发布任务不能覆盖')
+        (folder/'cancelled.json').unlink(missing_ok=True)
         with (folder/'train.log').open('ab') as log:
-            self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT)
+            self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT, **spawn_options())
         self.job = name
         return self.status(name)
+
+    def cancel(self):
+        if self.process is None or self.process.poll() is not None:
+            raise ValueError('没有本客户端可取消的训练任务')
+        stop_tree(self.process)
+        (self.root/self.job/'cancelled.json').write_text('{}', encoding='utf-8')
+        return self.status(self.job)
 
     def names(self):
         return sorted(p.name for p in self.root.iterdir() if p.is_dir() and (p/'request.json').is_file()) if self.root.exists() else []
@@ -85,6 +94,8 @@ class Jobs:
                 state = 'candidate_unverified' if all(m['status']=='candidate_unverified' for m in record['models'].values()) else 'invalid'
             except (OSError,ValueError,KeyError):
                 state = 'invalid'
+        elif (folder/'cancelled.json').is_file() and state != 'running':
+            state = 'cancelled'
         elif code is not None:
             state = 'failed'
         log = folder/'train.log'

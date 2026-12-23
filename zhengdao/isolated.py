@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from .process_tree import spawn_options, stop_tree
 
 
 def run_stage(module, request, arrays=None, *, timeout=None):
@@ -22,15 +23,14 @@ def run_stage(module, request, arrays=None, *, timeout=None):
             if name not in ('rgb', 'mask'):
                 raise ValueError('Invalid stage input')
             np.save(root/(name+'.npy'), array, allow_pickle=False)
-        child = subprocess.Popen([sys.executable, '-m', module, str(root)])
+        child = subprocess.Popen([sys.executable, '-m', module, str(root)], **spawn_options())
         try:
             code = child.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             raise StageError(f'模型子进程超过 {timeout:g} 秒，已停止；请检查日志或调整超时设置。', resource=False) from exc
         finally:
             if child.poll() is None:
-                child.kill()
-                child.wait()
+                stop_tree(child)
         report_path = root/'report.json'
         if not report_path.is_file():
             raise ValueError(f'模型子进程异常退出（{code}），请检查命令行日志。')

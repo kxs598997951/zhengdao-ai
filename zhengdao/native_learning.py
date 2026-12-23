@@ -171,6 +171,7 @@ class LearningPanel:
         self.button(bar,'硬件检测',lambda:self.call('hardware'))
         self.button(bar,'开始训练',self.start_training)
         self.button(bar,'恢复历史任务',lambda:self.call('resume',dict(name=self.vars['previous'].get())))
+        self.button(bar,'取消训练',lambda:self.call('cancel_training',done=self.apply_training))
         self.button(bar,'刷新训练日志',self.poll_training)
         self.train_log=tk.Text(p,height=12,wrap='word');self.train_log.pack(fill='both',expand=True)
 
@@ -187,7 +188,7 @@ class LearningPanel:
         self.evaluation_job.configure(values=data['jobs'])
         if self.vars['evaluation_job'].get() not in data['jobs']:
             self.vars['evaluation_job'].set(data.get('name') or (data['jobs'][-1] if data['jobs'] else ''))
-        state={'idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
+        state={'cancelled':'已取消','idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
         self.set_text(self.train_log,state+'\n'+data.get('log',''))
 
     def poll_training(self):
@@ -202,6 +203,7 @@ class LearningPanel:
         bar=ttk.Frame(p);bar.pack(fill='x')
         self.button(bar,'运行评估',self.start_evaluation)
         self.button(bar,'重试失败评估',lambda:self.call('retry_evaluation',dict(id=self.eval_id),self.apply_evaluation) if self.eval_id else None)
+        self.button(bar,'取消评估',lambda:self.call('cancel_evaluation',done=self.apply_evaluation))
         self.button(bar,'刷新评估日志',self.poll_evaluation)
         bar=ttk.Frame(p);bar.pack(fill='x')
         for action,title in [('report','读取报告'),('versions','版本列表'),('approve','人工批准'),('activate','激活'),('rollback','回滚')]:

@@ -13,6 +13,10 @@ class NativeActions:
             return self.jobs.status(req.get('name'))
         if action == 'evaluation_status':
             return self.evaluations.status(req.get('id'))
+        if action == 'cancel_training':
+            return self.jobs.cancel()
+        if action == 'cancel_evaluation':
+            return self.evaluations.cancel()
         if self.jobs.busy() or self.evaluations.busy():
             raise ValueError('模型任务运行中，请等待完成')
         launch = action in ('train', 'resume', 'evaluate', 'retry_evaluation')

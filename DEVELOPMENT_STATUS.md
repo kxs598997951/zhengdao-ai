@@ -463,3 +463,6 @@
 ## V0.1.8-dev.117
 - 阶段12 P0-1：修图取消事件接入视觉和生成子进程、编辑阶段边界；结束后独立探测可用资源；训练成功后重新测量，非可恢复运行错误尝试清理。
 - 无类别路由、训练目标修改或候选权重激活。新增测试源码，本轮尚未执行；原生进程清理、GUI、完整回归及3060实机未验证。进程内SAM等调用仅支持阶段边界取消，非强制中断。main不变。
+
+## V0.1.8-dev.118
+- 阶段12 P0-1 定向回归：在 Linux 隔离目录 /mnt/data/dev117_check 实际执行 python -m unittest discover -s tests -v，8项通过，0失败/跳过；覆盖真实进程互斥、取消、超时、取消后下一任务正常运行及非OOM不重试。新增测试 blob 04a7e9d7e29030cd8b26a496904ecf51120d299a；被测源码与远端blob核对（isolated e90574e4a84ed7da3c61000e9c2ed663300c92aa、cancellation 1320a8bcf0055c3eb7f1cfe65824d1fdaaf1eb20、process_tree 94f1ef9906e6cbb4d7a33a22dc947fcb320c1617、job_guard 3c91e89152b396dfe1c848ec8cabe4d869eb6648、xl_retry 9d600accbf900deda4f62a9497b77f92261ad9c3）。非完整项目回归；私有仓库无法直接克隆，缺少diffusers/peft。Windows、嵌套进程树、完整训练和GUI仍未验收。未改变模型或训练目标，main不变。

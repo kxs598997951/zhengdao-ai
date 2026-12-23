@@ -44,7 +44,7 @@ def learning_record(job):
     result = {'job': str(job.resolve()), 'identity': read_json(job/'job.json'), 'models': {}}
     from .learning_run import selected_models
     selected = selected_models(result['identity'].get('mode','joint'))
-    strict = 'mode' in result['identity'] or result['identity'].get('isolate_failures') is True
+    strict = 'commands' in result['identity'] or 'mode' in result['identity'] or result['identity'].get('isolate_failures') is True
     published = {}
     if strict and (job/'published.json').is_file():
         receipt = read_json(job/'published.json')

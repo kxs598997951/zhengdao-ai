@@ -10,11 +10,15 @@ class Versions:
     def candidate(self, name, kind):
         if kind not in ('vision','generation') or name not in self.jobs.names():
             raise ValueError('未知任务或模型类型')
-        if self.jobs.status(name)['status'] not in ('candidate_unverified','partial'):
+        state = self.jobs.status(name)['status']
+        if state not in ('candidate_unverified','partial','cancelled'):
             raise ValueError('训练权重尚未完整发布')
         output = self.jobs.root/name/'output'
         from .inference_binding import learning_record
-        if learning_record(output)['models'].get(kind,{}).get('status') != 'candidate_unverified':
+        record = learning_record(output)
+        if state == 'cancelled' and not ('commands' in record['identity'] or 'mode' in record['identity'] or record['identity'].get('isolate_failures') is True):
+            raise ValueError('旧版取消任务须先恢复并完成发布校验')
+        if record['models'].get(kind,{}).get('status') != 'candidate_unverified':
             raise ValueError('所选模型没有已发布候选权重')
         return output/kind
 

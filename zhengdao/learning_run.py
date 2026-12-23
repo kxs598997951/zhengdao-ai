@@ -106,16 +106,24 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         elif folder.exists():
             raise ValueError('已有候选缺少发布记录，禁止自动继承：'+name)
     failed = {}
+    states = {name: {'status':'candidate_unverified' if name in published else 'pending'} for name in selected}
+    def save_states():
+        atomic_json(output/'stage_status.json', dict(job=fingerprint(journal), models=states))
+    save_states()
     for name,cmd in zip(selected,cmds):
         verify_inputs()
         if not (output/name).exists():
+            states[name] = {'status':'running'}
+            save_states()
             try:
                 runner(cmd,check=True)
             except subprocess.CalledProcessError as exc:
+                failed[name] = {'status':'failed','exit_code':exc.returncode}
+                states[name] = failed[name]
+                save_states()
                 if not isolated or (output/name).exists():
                     raise
                 verify_inputs()
-                failed[name] = {'status':'failed','exit_code':exc.returncode}
                 print(f'训练阶段 {name} 失败（{exc.returncode}）；继续其他独立模型。',flush=True)
                 continue
         verify_inputs()
@@ -123,6 +131,8 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         if name not in published:
             published[name] = tree_snapshot(output/name)
             atomic_json(receipt, dict(job=fingerprint(journal), models=published))
+        states[name] = {'status':'candidate_unverified'}
+        save_states()
     # A later trainer must not invalidate an earlier candidate.
     for name in published:
         verify_candidate(name)

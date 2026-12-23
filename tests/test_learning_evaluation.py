@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zhengdao.learning_evaluation import evaluate_job
+from zhengdao.checkpoint import fingerprint, tree_snapshot
+from zhengdao.model_registry import atomic_json
 
 
 class EvaluationTest(unittest.TestCase):
@@ -13,6 +15,11 @@ class EvaluationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); folder=root/'one'; folder.mkdir()
             (folder/'request.json').write_text(json.dumps(dict(corpus=str(root/'corpus'),vision_base=str(root/'base'))))
+            output=folder/'output'; candidate=output/'generation'; candidate.mkdir(parents=True)
+            atomic_json(output/'job.json',{'mode':'generation'})
+            weight=candidate/'pytorch_lora_weights.safetensors'; weight.write_bytes(b'fixture')
+            atomic_json(candidate/'training.json',dict(status='candidate_unverified',parameter_evidence={'changed':True},adapter_sha256=fingerprint(weight)))
+            atomic_json(output/'published.json',dict(job=fingerprint(output/'job.json'),models={'generation':tree_snapshot(candidate)}))
             cases=root/'cases.json'; cases.write_text('[]')
             jobs=SimpleNamespace(root=root,models=root/'models',names=lambda:['one'],status=lambda n:{'status':'candidate_unverified'})
             inv=Mock(return_value={'rows':[]}); run=Mock(return_value={'screen_passed':False}); compare=Mock(); worker=Mock()

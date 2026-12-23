@@ -43,12 +43,10 @@ class Jobs:
             if previous not in self.names() or previous == name:
                 raise ValueError('未知历史任务')
             old = self.root/previous
-            if self.status(previous)['status'] not in ('candidate_unverified','partial'):
-                raise ValueError('历史训练尚未成功')
-            from .inference_binding import learning_record
-            records = learning_record(old/'output')['models']
-            if any(records.get(k,{}).get('status')!='candidate_unverified' for k in selected):
-                raise ValueError('历史任务不包含所选模型候选权重')
+            from .learning_versions import Versions
+            versions = Versions(self.root.parent.parent,self.models,self)
+            for kind in selected:
+                versions.candidate(previous,kind)
             options.update(previous=str(old/'corpus'),**{k+'_parent':str(old/'output'/k) for k in selected})
         config = dict(database=str(Path(database).resolve()),corpus=str(folder/'corpus'),models=str(self.models),vision_base=str(base.resolve()) if 'vision' in selected else None,output=str(folder/'output'),**options)
         config['audit_config'] = audit
@@ -93,35 +91,56 @@ class Jobs:
             raise ValueError('未知任务')
         folder = self.root/name
         code = self.process.poll() if name==self.job and self.process else None
-        state = 'running' if self.busy() and (name==self.job or ((self.root/'active.json').is_file() and json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']==name)) else 'unknown'
-        if state == 'running' and self.process is not None and name == self.job and code is None:
-            pass
-        elif (folder/'result.json').is_file() and not verify:
-            state = 'published_unchecked'
-        elif (folder/'result.json').is_file():
-            from .inference_binding import learning_record
-            try:
-                record = learning_record(folder/'output')
-                values = [m['status'] for m in record['models'].values()]
-                result = json.loads((folder/'result.json').read_text(encoding='utf-8'))
-                if all(x=='candidate_unverified' for x in values):
-                    state = 'candidate_unverified'
-                elif result.get('status') in ('partial','failed'):
-                    state = 'partial' if 'candidate_unverified' in values else 'failed'
-                else:
-                    state = 'invalid'
-            except (OSError,ValueError,KeyError):
-                state = 'invalid'
+        running = (name==self.job and self.process is not None and code is None) or (
+            (folder/'attempt.lock').is_file() and occupied(folder/'attempt.lock'))
+        result_path = folder/'result.json'
+        receipt_path = folder/'output'/'published.json'
+        if running:
+            state = 'running'
         elif (folder/'cancelled.json').is_file():
             state = 'cancelled'
+        elif result_path.is_file() or receipt_path.is_file():
+            try:
+                result = json.loads(result_path.read_text(encoding='utf-8')) if result_path.is_file() else {}
+                if not verify:
+                    state = result['status'] if result.get('status') in ('partial','failed') else 'published_unchecked'
+                else:
+                    from .inference_binding import learning_record
+                    record = learning_record(folder/'output')
+                    values = [m['status'] for m in record['models'].values()]
+                    if all(x=='candidate_unverified' for x in values):
+                        state = 'candidate_unverified'
+                    elif 'candidate_unverified' in values and (result.get('status')=='partial' or receipt_path.is_file()):
+                        state = 'partial'
+                    elif result.get('status')=='failed':
+                        state = 'failed'
+                    else:
+                        state = 'invalid'
+            except (OSError,ValueError,KeyError,TypeError):
+                state = 'invalid'
         elif code is not None:
             state = 'failed'
+        else:
+            state = 'unknown'
         log = folder/'train.log'
         tail = ''
         if log.exists():
             with log.open('rb') as stream:
                 stream.seek(max(0,log.stat().st_size-16000)); tail=stream.read().decode('utf-8',errors='replace')
-        return dict(name=name,status=state,exit_code=code,log=tail,jobs=self.names())
+        # This lightweight stage journal is for UI display, not approval.
+        stages = {}
+        stage_path = folder/'output'/'stage_status.json'
+        if stage_path.is_file():
+            try:
+                from .checkpoint import fingerprint
+                journal = json.loads(stage_path.read_text(encoding='utf-8'))
+                if journal['job'] == fingerprint(folder/'output'/'job.json'):
+                    stages = journal['models']
+                    if not running:
+                        stages = {k:dict(v,status='interrupted') if v['status']=='running' else v for k,v in stages.items()}
+            except (OSError,ValueError,KeyError,TypeError,AttributeError):
+                stages = {}
+        return dict(name=name,status=state,exit_code=code,log=tail,jobs=self.names(),stages=stages)
 
 
 def main(folder):
@@ -130,7 +149,7 @@ def main(folder):
     config = json.loads((folder/'request.json').read_text(encoding='utf-8'))
     from .learning_run import run
     from .model_registry import atomic_json
-    with lease(Path(config['models'])/'.learning-resource.lock'):
+    with lease(folder/'attempt.lock'), lease(Path(config['models'])/'.learning-resource.lock'):
         atomic_json(folder.parent/'active.json',dict(name=folder.name))
         audit_config = config.pop('audit_config',None)
         if Path(config['corpus']).exists():

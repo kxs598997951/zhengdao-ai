@@ -98,7 +98,8 @@ def prepare(database, output, previous=None, seed=42, side=768, variants=3, audi
         groups.sort(key=lambda g:hashlib.sha256(f'{seed}:{min(g)}'.encode()).digest())
         reviewed_groups=[g for g in groups if any(candidates[d]['labels'] for d in g)]
         split_groups = reviewed_groups if 'vision' in selected else groups
-        if not old and len(split_groups)<2: raise ValueError('首次视觉训练需要至少两个不同的已审核图像分组')
+        if not old and len(split_groups)<2:
+            raise ValueError('首次视觉训练需要至少两个不同的已审核图像分组' if 'vision' in selected else '首次生成训练需要至少两个不同的图像分组')
         held={min(g) for g in split_groups[:max(1,len(split_groups)//5)]} if not old else set()
         def write_labels(stream,d,p,group,split):
             for k,v in sorted(p['labels'].items()):

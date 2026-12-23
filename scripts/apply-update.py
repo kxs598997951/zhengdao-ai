@@ -41,6 +41,8 @@ def safe_name(raw):
 
 
 def allowed(parts):
+    if tuple(parts) == ('tests', 'required-regression.json'):
+        return True
     if len(parts) == 1:
         return parts[0] in ROOT_FILES
     if len(parts) == 2:

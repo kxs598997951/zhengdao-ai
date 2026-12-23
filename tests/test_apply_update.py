@@ -75,3 +75,17 @@ class UpdateTest(unittest.TestCase):
         (self.root/'zhengdao/storage.py').symlink_to(self.root/'config.local.json')
         with self.assertRaises(ValueError): updater.apply_update(self.archive,self.root,apply=True)
         self.assert_original()
+
+    def test_regression_manifest_allowed(self):
+        manifest=b'["test_apply_update.py"]\n'
+        self.make_zip(files=dict(self.new, **{'tests/required-regression.json':manifest}))
+        result=updater.apply_update(self.archive,self.root,apply=True)
+        self.assertTrue(result['applied'])
+        self.assertEqual((self.root/'tests/required-regression.json').read_bytes(),manifest)
+        for k,v in self.initial.items():
+            if k not in self.new:self.assertEqual((self.root/k).read_bytes(),v)
+
+    def test_other_test_json_rejected(self):
+        self.make_zip([('project-commit/tests/private-data.json',b'{}')])
+        with self.assertRaises(ValueError):updater.apply_update(self.archive,self.root,apply=True)
+        self.assert_original()

@@ -128,12 +128,19 @@ class Editor:
             raise ValueError("操作与选区不一致，请核对指令或扩图设置。" + plan["shadow"][:120])
         prompt, negative = plan["prompt"], plan["negative"]
         history, best = [], None
-        for _ in range(2):
+        remove = plan["operation"] == "remove"
+        for attempt in range(2):
             if not prompt.strip() or not prompt.isascii():
                 raise ValueError("看图模型未给出可用的英文生成提示。")
             seed = secrets.randbits(48)
             negative = "watermark, visible seam, duplicate texture, artifacts, " + negative
-            candidate = self.generator.generate(src.copy(), area.copy(), prompt, negative, seed)
+            if remove:
+                from .removal import proposal_area, retained_contours
+                work_area = proposal_area(area, attempt)
+            else:
+                work_area = area.copy()
+            candidate = self.generator.generate(src.copy(), work_area, prompt, negative, seed)
+            del work_area
             after = frame.rgb.copy()
             after[region] = compose(src, candidate, area, feather=feather, match=match)
             del candidate
@@ -142,10 +149,16 @@ class Editor:
             views = images + [("结果局部", thumbnail(after[region])), ("结果全图", thumbnail(after))]
             judge = run_task(self.worker, "review", request, views)
             changed = not np.array_equal(src, after[region])
-            passed = changed and judge["score"] >= 80 and all(
+            residual = remove and changed and retained_contours(src, after[region], area)
+            passed = changed and not residual and judge["score"] >= 80 and all(
                 judge[k] for k in ("intent", "shadow_ok", "seam_ok"))
             if not changed:
                 judge.update(score=0, reason="遮罩内像素没有变化。")
+            if residual:
+                judge = dict(judge, intent=False, score=min(49, judge["score"]),
+                             reason="原目标轮廓可能仍在，请检查残影及选区边缘。")
+                if attempt == 0 and callable(getattr(self.generator, "show", None)):
+                    self.generator.show("检测到疑似残影，正在重新修复，保留原选区边界")
             history.append({"seed": seed, "prompt": prompt, "negative": negative, "judge": judge,
                             "passed": passed, "offload": list(self.generator.policies)})
             if best is None or passed or judge["score"] > history[best[0]]["judge"]["score"]:

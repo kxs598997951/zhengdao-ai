@@ -1,6 +1,6 @@
-# 正道的光 AI · V0.1.8-dev.113
+# 正道的光 AI · V0.1.8-dev.114
 
-**当前版本：研发测试版 V0.1.8-dev.113（feature/learning-core）** · [版本更新记录](CHANGELOG.md) · [版本维护约定](docs/VERSIONING.md)
+**当前版本：研发测试版 V0.1.8-dev.114（feature/learning-core）** · [版本更新记录](CHANGELOG.md) · [版本维护约定](docs/VERSIONING.md)
 
 桌面端高质量编辑会在执行前及生成前检测资源。优先 SDXL，内存偏紧时可用磁盘卸载。SDXL 缺失、资源不达标或资源重试耗尽时，基础模式自动尝试本地 SD1.5 修补，状态栏显示原因。SD1.5 的局部推理长边为 512 像素，细节可能不同，最终仍按原尺寸遮罩合成。显式 SDXL 适配器、实验 INT8 和非资源错误不自动切换。CUDA 下 SD1.5 试用门槛为 4.5 GiB 可用内存和 2 GiB 空闲显存，需实机验证。
 

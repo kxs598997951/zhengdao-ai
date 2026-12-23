@@ -212,7 +212,8 @@ class Desktop:
             self.result=True;self.mask=Image.new("L",self.preview.size);self.draw()
             route=report["attempts"][report["selected"]]["offload"]
             label=route[0] + ("（"+route[1]+"）" if route[0]=="SD1.5" else "")
-            self.status.set(label+" 生成完成；"+("模型复核通过" if report["passed"] else "模型复核未通过，请人工检查"))
+            reason=report["attempts"][report["selected"]]["judge"]["reason"]
+            self.status.set(label+" 生成完成；"+("自动复核通过，请检查细节" if report["passed"] else "复核未通过："+reason[:100]))
         self.task(work,done)
 
     def save(self):

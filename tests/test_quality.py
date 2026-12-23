@@ -181,3 +181,59 @@ class LocalQualityReuse(unittest.TestCase):
         for ram,vram,adapter in [(5.99,5,None),(7,2,None),(7,5,"adapter")]:
             with self.assertRaises(ValueError):
                 edit_policy(Resources("cuda","test",16,ram,6,vram),adapter)
+
+
+class RemovalReview(unittest.TestCase):
+    def setUp(self):
+        self.base = np.full((160,240,3),125,np.uint8)
+        self.area = np.zeros((160,240),bool)
+        self.area[44:92,54:181] = True
+        self.rgb = self.base.copy()
+        self.rgb[50:86,60:175] = (185,32,91)
+        self.gray = self.base.copy()
+        self.gray[50:86,60:175] = 158
+        self.inputs = []
+
+    def run_edit(self, outputs, operation="remove"):
+        def generate(rgb,mask,*args):
+            self.inputs.append(mask.copy())
+            return next(outputs)
+        gen = GeneratorDouble()
+        gen.generate = generate
+        return Editor(VisionDouble(operation=operation,scores=(99,93)),gen).run(
+            Frame(self.rgb), "编辑目标", self.area, match=False)
+
+    def test_recolor_veto_then_clean(self):
+        clean = self.base.copy()
+        clean[~self.area]=0
+        item = self.run_edit(iter([self.gray,clean]))
+        self.assertEqual(item.report["selected"],1)
+        self.assertFalse(item.report["attempts"][0]["passed"])
+        self.assertTrue(item.report["passed"])
+        self.assertGreater(self.inputs[1].sum(),self.inputs[0].sum())
+        self.assertGreater(self.inputs[0].sum(),self.area.sum())
+        np.testing.assert_array_equal(item.mask,self.area)
+        np.testing.assert_array_equal(item.result.rgb,self.base)
+
+    def test_both_ghosts_block_positive_review(self):
+        item = self.run_edit(iter([self.gray,self.gray]))
+        self.assertFalse(item.report["passed"])
+        self.assertIn("轮廓",item.report["attempts"][0]["judge"]["reason"])
+
+    def test_fill_can_recolor(self):
+        item = self.run_edit(iter([self.gray]),"fill")
+        self.assertTrue(item.report["passed"])
+        np.testing.assert_array_equal(self.inputs[0],self.area)
+
+    def test_thin_curved_edges(self):
+        import cv2
+        from zhengdao.removal import retained_contours
+        shape=np.zeros((150,300),np.uint8)
+        cv2.ellipse(shape,(150,85),(120,37),-12,15,280,1,5)
+        src=np.full((150,300,3),115,np.uint8)
+        dst=src.copy()
+        src[shape>0]=(220,55,47)
+        dst[shape>0]=155
+        self.assertTrue(retained_contours(src,dst,shape>0))
+        dst[:]=115
+        self.assertFalse(retained_contours(src,dst,shape>0))

@@ -446,3 +446,7 @@
 ## V0.1.8-dev.113 — 自动选区复核失败后的修正
 - 桌面动态编辑首次复核拒绝后，携原图、旧选区预览和复核反馈重新定位一次。复核仍只使用原始需求。禁止相同选区或相同预览重复送审，不合并被否决的选区。未通过时停止生成，提示画笔路径。无特定物件规则，不更改训练权重或激活逻辑。
 - Linux test_adaptive_edit、test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 共51通过，0失败0跳过。编译通过。新增4项使用模拟视觉回复，实际执行遮罩及拒绝逻辑；未实测 Windows、真实模型或照片修复效果。下一步用原测试图验证重选和生成。
+
+## V0.1.8-dev.114 — 去物残影检查
+- 去物时扩大模型内部修补范围，仍按原授权选区合成并检查外围像素。用修改前后局部边缘重合度筛查疑似换色残影，首次命中在原有两轮上限内重试，复核未通过时显示原因。无类别特化，不改变训练或激活。填充与扩图不启用此筛查。
+- Linux test_adaptive_edit、test_quality、test_bootstrap、test_xl_retry、test_deployment、test_locator、test_raw_input、test_semantic_tasks 共55通过，0失败0跳过，py_compile通过。合成图片、模拟模型，实际执行边缘检测、重试和像素保护。阈值可能误报或漏报，未做真实 SDXL 或 Windows 实测，下一步复测原片手绘选区。

@@ -110,6 +110,20 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.calls,['zhengdao.vision_learning'])
         self.assertNotIn('generation',result)
 
+    def test_joint_failure_isolation_and_resume(self):
+        import subprocess
+        def fail_vision(cmd,check):
+            if cmd[2]=='zhengdao.vision_learning':
+                raise subprocess.CalledProcessError(1,cmd)
+            self.runner(cmd,check)
+        result=self.invoke(mode='joint',runner=fail_vision)
+        self.assertEqual(result['status'],'partial')
+        self.assertEqual(set(result['failed_models']),{'vision'})
+        self.assertEqual(self.calls,['zhengdao.train'])
+        final=self.invoke(mode='joint',runner=self.runner,resume=True)
+        self.assertEqual(final['status'],'candidate_unverified')
+        self.assertEqual(self.calls,['zhengdao.train','zhengdao.vision_learning'])
+
     def test_resolution(self):
         v,g=commands(self.c,self.m,self.v,self.o)
         self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--accumulation')+1],'4')

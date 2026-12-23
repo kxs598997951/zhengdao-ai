@@ -35,7 +35,7 @@ class Jobs:
         if type(epochs) is not int or not 1<=epochs<=100:
             raise ValueError('训练轮次无效')
         from .learning_audit_config import configure
-        audit = configure(req)
+        audit = configure(req) if 'vision' in selected else None
         folder = self.root/name
         options = dict(epochs=epochs,mode=mode)
         previous = req.get('previous')
@@ -43,7 +43,7 @@ class Jobs:
             if previous not in self.names() or previous == name:
                 raise ValueError('未知历史任务')
             old = self.root/previous
-            if self.status(previous)['status'] != 'candidate_unverified':
+            if self.status(previous)['status'] not in ('candidate_unverified','partial'):
                 raise ValueError('历史训练尚未成功')
             from .inference_binding import learning_record
             records = learning_record(old/'output')['models']
@@ -64,7 +64,9 @@ class Jobs:
             raise ValueError('任务运行中或历史任务不存在')
         folder = self.root/name
         if (folder/'result.json').exists():
-            raise ValueError('已发布任务不能覆盖')
+            old = json.loads((folder/'result.json').read_text(encoding='utf-8'))
+            if old.get('status') not in ('partial','failed'):
+                raise ValueError('已发布任务不能覆盖')
         (folder/'cancelled.json').unlink(missing_ok=True)
         with (folder/'train.log').open('ab') as log:
             self.process = subprocess.Popen([sys.executable,'-u','-m','zhengdao.learning_jobs',str(folder)],stdout=log,stderr=subprocess.STDOUT, **spawn_options())
@@ -92,13 +94,22 @@ class Jobs:
         folder = self.root/name
         code = self.process.poll() if name==self.job and self.process else None
         state = 'running' if self.busy() and (name==self.job or ((self.root/'active.json').is_file() and json.loads((self.root/'active.json').read_text(encoding='utf-8'))['name']==name)) else 'unknown'
-        if (folder/'result.json').is_file() and not verify:
+        if state == 'running' and self.process is not None and name == self.job and code is None:
+            pass
+        elif (folder/'result.json').is_file() and not verify:
             state = 'published_unchecked'
         elif (folder/'result.json').is_file():
             from .inference_binding import learning_record
             try:
                 record = learning_record(folder/'output')
-                state = 'candidate_unverified' if all(m['status']=='candidate_unverified' for m in record['models'].values()) else 'invalid'
+                values = [m['status'] for m in record['models'].values()]
+                result = json.loads((folder/'result.json').read_text(encoding='utf-8'))
+                if all(x=='candidate_unverified' for x in values):
+                    state = 'candidate_unverified'
+                elif result.get('status') in ('partial','failed'):
+                    state = 'partial' if 'candidate_unverified' in values else 'failed'
+                else:
+                    state = 'invalid'
             except (OSError,ValueError,KeyError):
                 state = 'invalid'
         elif (folder/'cancelled.json').is_file():

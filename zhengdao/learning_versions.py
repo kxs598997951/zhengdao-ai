@@ -10,7 +10,7 @@ class Versions:
     def candidate(self, name, kind):
         if kind not in ('vision','generation') or name not in self.jobs.names():
             raise ValueError('未知任务或模型类型')
-        if self.jobs.status(name)['status'] != 'candidate_unverified':
+        if self.jobs.status(name)['status'] not in ('candidate_unverified','partial'):
             raise ValueError('训练权重尚未完整发布')
         output = self.jobs.root/name/'output'
         from .inference_binding import learning_record

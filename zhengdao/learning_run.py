@@ -58,6 +58,10 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
     if selected != ('vision','generation'):
         identity['mode'] = options['mode']
     journal=output/'job.json'
+    # Old callers and existing journals keep their fail-fast contract.
+    isolated = options.get('mode') == 'joint' and (not resume or json.loads(journal.read_text(encoding='utf-8')).get('isolate_failures') is True)
+    if isolated:
+        identity['isolate_failures'] = True
     if resume:
         if json.loads(journal.read_text(encoding='utf-8'))!=identity:
             raise ValueError('恢复任务配置或权重已变化')
@@ -89,7 +93,7 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         if record.get('job') != fingerprint(journal) or not isinstance(record.get('models'), dict):
             raise ValueError('候选发布记录与任务不匹配')
         published = record['models']
-        if set(published) not in tuple(set(selected[:i]) for i in range(len(selected)+1)):
+        if not set(published)<=set(selected) or (not isolated and set(published) not in tuple(set(selected[:i]) for i in range(len(selected)+1))):
             raise ValueError('候选发布顺序无效')
     else:
         published = {}
@@ -101,33 +105,45 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
                 raise ValueError('恢复时候选权重或配置发生变化：'+name)
         elif folder.exists():
             raise ValueError('已有候选缺少发布记录，禁止自动继承：'+name)
+    failed = {}
     for name,cmd in zip(selected,cmds):
         verify_inputs()
         if not (output/name).exists():
-            runner(cmd,check=True)
+            try:
+                runner(cmd,check=True)
+            except subprocess.CalledProcessError as exc:
+                if not isolated or (output/name).exists():
+                    raise
+                verify_inputs()
+                failed[name] = {'status':'failed','exit_code':exc.returncode}
+                print(f'训练阶段 {name} 失败（{exc.returncode}）；继续其他独立模型。',flush=True)
+                continue
         verify_inputs()
         verify_candidate(name)
         if name not in published:
             published[name] = tree_snapshot(output/name)
             atomic_json(receipt, dict(job=fingerprint(journal), models=published))
     # A later trainer must not invalidate an earlier candidate.
-    for name in selected:
+    for name in published:
         verify_candidate(name)
         if tree_snapshot(output/name) != published[name]:
             raise ValueError('候选权重或配置在发布后发生变化：'+name)
-    return {**{name:str(output/name) for name in selected},'status':'candidate_unverified'}
+    result = {**{name:str(output/name) for name in published},'status':'candidate_unverified' if not failed else 'partial' if published else 'failed'}
+    if failed:
+        result['failed_models'] = failed
+    return result
 
 
 def prepare_and_run(database, corpus, models, vision_base, output, *, auditor=None,
                     previous=None, seed=42, side=768, variants=3, runner=subprocess.run, **options):
     """One entry point for new corpus construction and sequential training."""
     from .learning_corpus import prepare
-    from .vision_learning import load_dataset
     if Path(output).exists():
         raise ValueError('新任务不能覆盖已有输出')
     if side not in (512,768):
         raise ValueError('当前生成训练器不支持该分辨率')
     prepare(database,corpus,previous=previous,seed=seed,side=side,variants=variants,auditor=auditor,**({'mode':options['mode']} if options.get('mode','joint')!='joint' else {}))
     if 'vision' in selected_models(options.get('mode','joint')):
+        from .vision_learning import load_dataset
         load_dataset(Path(corpus)/'vision'/'dataset.jsonl')
     return run(corpus,models,vision_base,output,runner=runner,**options)

@@ -189,7 +189,7 @@ class LearningPanel:
         self.evaluation_job.configure(values=data['jobs'])
         if self.vars['evaluation_job'].get() not in data['jobs']:
             self.vars['evaluation_job'].set(data.get('name') or (data['jobs'][-1] if data['jobs'] else ''))
-        state={'cancelled':'已取消','idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
+        state={'partial':'部分模型训练成功，其他可恢复','cancelled':'已取消','idle':'未启动','running':'训练中','failed':'训练失败','unknown':'历史状态待核对','published_unchecked':'已发布，待完整校验','candidate_unverified':'候选权重已发布，未验收','invalid':'权重无效'}.get(data.get('status'),data.get('status',''))
         self.set_text(self.train_log,state+'\n'+data.get('log',''))
 
     def poll_training(self):

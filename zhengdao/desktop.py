@@ -259,11 +259,18 @@ class Desktop:
             route=report["attempts"][report["selected"]]["offload"]
             label=route[0] + ("（"+route[1]+"）" if route[0]=="SD1.5" else "")
             reason=report["attempts"][report["selected"]]["judge"]["reason"]
-            self.status.set(label+" 生成完成；"+("自动复核通过，请检查细节" if report["passed"] else "复核未通过："+reason[:100]))
+            self.status.set(label+" 生成完成；"+("自动复核通过，请检查细节" if report["passed"] else "复核未通过（仅供诊断，不进入学习库）："+reason[:100]))
         self.task(work,done)
 
     def save(self):
         if not self.ticket:return
+        try:
+            report=self.studio.personal.get(self.ticket).report
+        except ValueError as exc:
+            self.status.set(str(exc));return
+        if report.get("quality_protocol")=="multi_view_v1" and report.get("passed") is not True:
+            if not messagebox.askyesno("诊断导出","本次生成未通过完整质量复核，可能存在结构、纹理或光影问题。仅作为诊断结果导出，是否继续？"):
+                return
         path=filedialog.asksaveasfilename(defaultextension=".jpg",filetypes=[("JPEG","*.jpg"),("PNG","*.png")])
         if not path:return
         ticket=self.ticket
@@ -280,6 +287,12 @@ class Desktop:
 
     def accept(self):
         if not self.ticket:return
+        try:
+            report=self.studio.personal.get(self.ticket).report
+        except ValueError as exc:
+            self.status.set(str(exc));return
+        if report.get("quality_protocol")=="multi_view_v1" and report.get("passed") is not True:
+            self.status.set("复核未通过；仅供查看或诊断导出，不能作为认可学习样本。");return
         if not messagebox.askyesno("学习样本","确认将原图、结果、遮罩及报告保存到本地学习样本库？请先导出结果。"):return
         ticket=self.ticket
         def done(_):

@@ -40,10 +40,10 @@ def edit_policy(resources, adapter=None, mode="full"):
     # Reserve 6 GiB for text encoders, VAE, worker and OS. No LoRA on disk.
     if (resources.device == "cuda" and resources.total_ram >= 15
             and (resources.free_vram or 0) >= 2.5 and 6 <= resources.free_ram < 7.5
-            and not adapter and mode in ("full", "disk")):
+            and not adapter and mode in ("full", "disk", "disk_compact")):
         return "disk"
     if (resources.device == "cuda" and resources.total_ram >= 15
-            and not adapter and resources.free_ram < 7.5 and mode in ("full", "disk")):
+            and not adapter and resources.free_ram < 7.5 and mode in ("full", "disk", "disk_compact")):
         raise ValueError(f"SDXL 磁盘卸载需要可用内存 6 GiB 和空闲显存 2.5 GiB，当前为 {resources.free_ram:.2f} / {resources.free_vram or 0:.2f} GiB。请释放资源后重新点击高质量编辑。")
     return schedule(resources, retry=mode != "full")
 
@@ -68,7 +68,7 @@ class XL:
         if os.environ.get('ZHENGDAO_EXPERIMENTAL_INT8') == '1':
             report, result = attempt('int8')
         elif disk_only:
-            report, result = attempt('disk')
+            report, result = retry_stage(attempt, modes=('disk', 'disk_compact'))
         else:
             report, result = retry_stage(attempt)
         self.policies.extend(report["policies"])
@@ -85,7 +85,7 @@ class XL:
             resources = probe()
             if mode == 'int8' and (resources.device != 'cuda' or self.adapter):
                 raise ValueError('实验性 INT8 仅支持 CUDA 基础模型，暂不支持 LoRA。')
-            if mode == 'disk':
+            if mode in ('disk', 'disk_compact'):
                 if resources.device != 'cuda' or offload_dir is None:
                     raise StageError('磁盘卸载当前仅支持 CUDA 子进程。', resource=True)
                 if self.adapter:
@@ -94,12 +94,12 @@ class XL:
                     check_space(self.path, Path(offload_dir).parent)
                 except RuntimeError as exc:
                     raise StageError(str(exc), resource=True) from exc
-            compact = mode == 'compact'
+            compact = mode in ('compact', 'disk_compact')
             image, matte, crop = model_inputs(rgb, mask, compact=compact)
-            self.policies.append(f"{policy}:{image.width}x{image.height}")
+            self.policies.append(f"{mode}:{policy}:{image.width}x{image.height}")
             print(f"SDXL {policy}: {image.width}x{image.height}; RAM {resources.free_ram:.2f} GiB; VRAM {resources.free_vram}", flush=True)
             components = {}
-            if mode == 'disk':
+            if mode in ('disk', 'disk_compact'):
                 components['unet'] = load_disk_unet(self.path, offload_dir, torch.device('cuda:0'))
             pipe = StableDiffusionXLInpaintPipeline.from_pretrained(
                 str(self.path), variant="fp16", torch_dtype=torch.float16,
@@ -116,7 +116,7 @@ class XL:
                 print('INT8 attention:', stats, flush=True)
             pipe.enable_vae_tiling()
             pipe.enable_vae_slicing()
-            if mode == "disk":
+            if mode in ("disk", "disk_compact"):
                 install_hooks(pipe, offload_dir, torch.device("cuda:0"), unet_ready=True)
             elif mode == "int8":
                 from accelerate import cpu_offload
@@ -141,11 +141,11 @@ class XL:
                 out = Image.fromarray(np.rint(result.clip(0, 1)*255).astype(np.uint8)).crop(crop)
                 return np.asarray(out.resize((rgb.shape[1], rgb.shape[0]), Image.Resampling.LANCZOS))
             finally:
-                if mode not in ('disk', 'int8'):
+                if mode not in ('disk', 'disk_compact', 'int8'):
                     pipe.maybe_free_model_hooks()
                 # Disk mappings are released on worker exit, before parent cleanup.
 
-        if mode not in ('full', 'offload', 'disk', 'compact', 'int8'):
+        if mode not in ('full', 'offload', 'disk', 'compact', 'disk_compact', 'int8'):
             raise ValueError('Invalid SDXL retry mode')
         resources = probe()
         try:
@@ -153,7 +153,8 @@ class XL:
         except ValueError as exc:
             raise StageError(str(exc), resource=resources.device in ("cuda", "mps")) from exc
         if policy == "disk":
-            mode = "disk"
+            if mode != "disk_compact":
+                mode = "disk"
             print("可用内存偏低，尝试 SDXL 磁盘卸载（实验性，速度较慢）。", flush=True)
             try:
                 return sample(policy)

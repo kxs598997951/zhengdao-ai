@@ -132,6 +132,10 @@ class Editor:
         plan = run_task(self.worker, "plan", planning_request(request, evidence), plan_images)
         if plan["operation"] not in allowed:
             raise ValueError("操作与选区不一致，请核对指令或扩图设置。" + plan["shadow"][:120])
+        if getattr(self.generator, "enhanced_quality", False) is True:
+            from .reconstruction import enhanced_generate
+            return enhanced_generate(self,frame,mask,instruction,plan,evidence,request,images,original,localization,
+                                     padding=padding,reference=reference,feather=feather,match=match)
         prompt, negative = plan["prompt"], plan["negative"]
         history, best = [], None
         remove = plan["operation"] == "remove"

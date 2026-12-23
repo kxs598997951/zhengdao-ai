@@ -87,6 +87,8 @@ class Personal:
     def accept(self, key):
         with self.lock:
             item = self.get(key)
+            if item.report.get('quality_protocol') == 'multi_view_v1' and item.report.get('passed') is not True:
+                raise ValueError('本次生成未通过完整质量复核，仅供查看或诊断导出，不能作为认可学习样本。')
             root = self.root/"accepted"
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             stage = Path(tempfile.mkdtemp(prefix=".staging-", dir=root))

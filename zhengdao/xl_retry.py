@@ -20,9 +20,9 @@ def resource_failure(exc):
         "can't allocate memory", 'defaultcpuallocator'))
 
 
-def retry_stage(run):
+def retry_stage(run, modes=('full', 'offload', 'disk', 'compact', 'disk_compact')):
     failures = []
-    for mode in ('full', 'offload', 'disk', 'compact'):
+    for mode in modes:
         try:
             return run(mode)
         except StageError as exc:

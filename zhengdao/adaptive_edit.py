@@ -22,7 +22,17 @@ def sd15_policy(r):
                      "CUDA 需至少 4.5 / 2 GiB，Metal 需 7 GiB，CPU 需 8 GiB。请释放资源后重试。")
 
 
+def sd15_resolution(resources):
+    """Keep the stronger fallback resolution when measured resources allow it."""
+    if ((resources.device == "cuda" and resources.free_ram >= 8 and (resources.free_vram or 0) >= 4.5)
+            or (resources.device == "mps" and resources.free_ram >= 12)
+            or (resources.device == "cpu" and resources.free_ram >= 16)):
+        return 768
+    return 512
+
+
 class AdaptiveEdit:
+    enhanced_quality = True
     def __init__(self, xl, sd15, xl_problem=""):
         self.xl = xl
         self.sd15 = sd15
@@ -50,7 +60,8 @@ class AdaptiveEdit:
 
     def generate(self, rgb, mask, prompt, negative, seed):
         self.policies = []
-        policy, reason = self.select(probe_isolated())
+        resources = probe_isolated()
+        policy, reason = self.select(resources)
         if policy != "sd15":
             self.show("正在生成 · SDXL" + ("（磁盘卸载）" if policy == "disk" else ""))
             try:
@@ -59,17 +70,28 @@ class AdaptiveEdit:
                 if not exc.resource:
                     raise
                 print(str(exc), flush=True)
-                policy, reason = self.select(probe_isolated(), "SDXL 运行资源不足")
+                resources = probe_isolated()
+                policy, reason = self.select(resources, "SDXL 运行资源不足")
             else:
                 self.policies = ["SDXL", *self.xl.policies]
                 self.show("SDXL 已退出，正在复核结果")
                 return result
 
         self.show(f"切换到 SD1.5 · {reason}")
-        report, result = run_stage("zhengdao.xl_worker", {
-            "mode": "sd15", "path": str(Path(self.sd15).resolve()),
-            "prompt": prompt, "negative": negative, "seed": seed,
-        }, {"rgb": rgb, "mask": mask})
+        size = sd15_resolution(resources)
+        def sample(side):
+            return run_stage("zhengdao.xl_worker", {
+                "mode": "sd15", "path": str(Path(self.sd15).resolve()),
+                "prompt": prompt, "negative": negative, "seed": seed, "max_side": side,
+            }, {"rgb": rgb, "mask": mask})
+        try:
+            report, result = sample(size)
+        except StageError as exc:
+            if not exc.resource or size == 512:
+                raise
+            self.show("SD1.5 高分辨率资源不足；释放后以 512 档重新生成并复核")
+            sd15_policy(probe_isolated())
+            report, result = sample(512)
         if result is None or result.shape != rgb.shape or result.dtype != np.uint8:
             raise ValueError("SD1.5 返回了无效图像。")
         self.policies = ["SD1.5", reason, *report["policies"]]

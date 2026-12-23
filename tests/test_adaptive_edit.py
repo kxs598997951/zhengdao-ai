@@ -49,7 +49,7 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(req["negative"],"artifacts")
             self.assertEqual(req["prompt"],self.args[2])
             np.testing.assert_array_equal(arrays["mask"],self.mask)
-            if req["mode"] == "disk":
+            if req["mode"] in ("disk","disk_compact"):
                 raise StageError("OOM", resource=True)
             return {"policies":[req["mode"]]}, self.rgb.copy()
         with patch("zhengdao.adaptive_edit.probe_isolated",side_effect=[gpu(),gpu(),gpu(9)]), \
@@ -58,14 +58,14 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(self.gen.policies[0],"SD1.5")
             self.gen.generate(*self.args)
             self.assertEqual(self.gen.policies[0],"SDXL")
-        self.assertEqual(events,["disk","sd15","full"])
+        self.assertEqual(events,["disk","disk_compact","sd15","full"])
 
     def test_exhaust_xl_only_on_resource_failure(self):
         with patch("zhengdao.adaptive_edit.probe_isolated",return_value=gpu(10)), \
              patch("zhengdao.isolated.run_stage",side_effect=StageError("OOM",True)) as xl, \
              patch("zhengdao.adaptive_edit.run_stage",return_value=({"policies":[]},self.rgb)) as sd:
             self.gen.generate(*self.args)
-            self.assertEqual([c.args[1]["mode"] for c in xl.call_args_list],["full","offload","disk","compact"])
+            self.assertEqual([c.args[1]["mode"] for c in xl.call_args_list],["full","offload","disk","compact","disk_compact"])
             sd.assert_called_once()
             xl.side_effect=StageError("invalid model")
             with self.assertRaisesRegex(StageError,"invalid model"):
@@ -84,6 +84,8 @@ class AdaptiveTests(unittest.TestCase):
                 return json.dumps({k:"evidence" for k in fields})
             if "operation" in fields:
                 return json.dumps(dict(operation="remove",scene="s",protect="p",shadow="s",prompt="repair",negative="n"))
+            if "identity_ok" in fields:
+                return json.dumps(dict(intent=True,identity_ok=True,geometry_ok=True,texture_ok=True,lighting_ok=True,seam_ok=True,score=97,reason="ok",revised_prompt="",negative=""))
             return json.dumps(dict(intent=True,shadow_ok=True,seam_ok=True,score=97,reason="ok",revised_prompt="",negative=""))
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

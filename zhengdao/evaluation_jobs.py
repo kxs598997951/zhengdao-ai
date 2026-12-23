@@ -104,6 +104,8 @@ def run_attempt(folder, evaluate):
 
 
 def main(folder):
+    from .storage import configure_cache
+    configure_cache()
     def evaluate(config, dest):
         from .learning_jobs import Jobs
         from .learning_evaluation import evaluate_job

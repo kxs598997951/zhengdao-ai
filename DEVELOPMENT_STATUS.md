@@ -497,3 +497,7 @@
 ## V0.1.8-dev.125
 - 阶段12 P0-3：统一存储策略，默认项目盘 local-data，兼容已有主目录数据并禁止静默合并；明确路径、容量显示；复用 bootstrap 缓存；临时模型工作目录和独立训练入口对接；保留原有模型、环境、下载断点及历史绝对路径。
 - 实际执行 Linux /mnt/data/zd_p03：python -m unittest discover -s tests -v，10项通过0失败/跳过（1.304秒），包括真实子进程临时目录定位和超时清理、旧数据保护、目录冲突、缓存复用；storage、isolated、native_actions 与两份新测试的执行文件 Git blob 哈希核对一致。其他入口修改尚未执行完整回归，Windows、真实GPU、旧数据跨盘迁移未验证；未自动迁移历史记录。main不变。
+
+## V0.1.8-dev.126
+- 阶段12 P0-3 收尾：启动器与原生客户端统一模型及学习目录解析，直接启动训练/评估子进程也初始化缓存；识别项目内旧 .zhengdao-ai，禁止多个有数据目录自动合并及模型/程序/数据重叠；不可用磁盘容量查询明确报错。F盘仅为示例，路径不写死。原数据及断点不迁移、不删除。
+- 实际执行：Linux 隔离目录 /mnt/data/zd_p03_close，合并前阶段定向测试，python -m unittest discover -s tests -q：66通过0失败0跳过（11.635秒）。本轮核心 storage 2c205f0daf63605e9740eac696b9715c3e289830、learning_jobs 292a68afc2fc9041512e76b6d97f6ed7d8c034ab、evaluation_jobs 66d6573716660a91a724c5b61ed077438056165d、test_storage_layout 8d7ae09067d3ef88ff1eef71741553d08f668936，与执行文件一致。部分依赖仍为隔离摘录或模拟训练/评估；bootstrap/desktop 完整启动、Windows、真实GPU、完整仓库回归及原地覆盖更新尚未验收。没有改变模型训练目标或激活候选，main不变。

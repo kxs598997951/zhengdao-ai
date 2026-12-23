@@ -25,11 +25,12 @@ def data_root(project=PROJECT, explicit=None, *, legacy=None, models=None, envir
     if choice:
         chosen = Path(choice).expanduser().resolve()
     else:
-        existing = [p for p in dict.fromkeys((local, legacy)) if _populated(p)]
+        project_legacy = (project/'.zhengdao-ai').resolve()
+        existing = [p for p in dict.fromkeys((local, project_legacy, legacy)) if _populated(p)]
         if len(existing) > 1:
-            raise ValueError('项目数据与旧版数据同时存在；请通过 --personal-dir 或 ZHENGDAO_DATA_DIR 明确选择，禁止自动合并。')
+            raise ValueError('多个新旧数据目录同时存在；请通过 --personal-dir 或 ZHENGDAO_DATA_DIR 明确选择，禁止自动合并。')
         chosen = existing[0] if existing else local
-    reserved = [project/'.bootstrap', project/'.venv', project/'models', project/'logs', project/'.git']
+    reserved = [project/name for name in ('.bootstrap', '.venv', 'models', 'logs', '.git', 'zhengdao', 'scripts', 'tests', 'docs')]
     if models is not None:
         reserved.append(Path(models))
     if chosen == project or chosen in project.parents or any(
@@ -38,6 +39,20 @@ def data_root(project=PROJECT, explicit=None, *, legacy=None, models=None, envir
     if chosen.exists() and not chosen.is_dir():
         raise ValueError(f'数据位置不是目录：{chosen}')
     return chosen
+
+
+def resolve_layout(project=PROJECT, *, models=None, personal=None, legacy=None, environ=None):
+    """Use one validated layout for the launcher and the desktop."""
+    project = Path(project).resolve()
+    model_dir = Path(models if models is not None else project/'models').expanduser().resolve()
+    reserved = [project/name for name in ('.bootstrap', '.venv', '.git', 'logs', 'local-data', '.zhengdao-ai', 'zhengdao', 'scripts', 'tests', 'docs')]
+    if model_dir == project or model_dir in project.parents or any(
+            model_dir == p.resolve() or p.resolve() in model_dir.parents or model_dir in p.resolve().parents for p in reserved):
+        raise ValueError(f'模型目录与程序、学习数据或缓存目录重叠：{model_dir}')
+    if model_dir.exists() and not model_dir.is_dir():
+        raise ValueError(f'模型位置不是目录：{model_dir}')
+    data = data_root(project, personal, models=model_dir, legacy=legacy, environ=environ)
+    return model_dir, data
 
 
 def configure_cache(project=PROJECT, *, tools=None):
@@ -74,6 +89,8 @@ def describe(data, models, project=PROJECT):
     def free(path):
         current = path
         while not current.exists():
+            if current == current.parent:
+                raise OSError(f'存储磁盘不可用：{path}')
             current = current.parent
         return round(shutil.disk_usage(current).free/1024**3, 2)
     return dict(data=str(data), database=str(data/'learning'/'photos.sqlite3'),

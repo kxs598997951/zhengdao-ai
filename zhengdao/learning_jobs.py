@@ -144,6 +144,8 @@ class Jobs:
 
 
 def main(folder):
+    from .storage import configure_cache
+    configure_cache()
     from .learning_run import prepare_and_run
     folder = Path(folder)
     config = json.loads((folder/'request.json').read_text(encoding='utf-8'))

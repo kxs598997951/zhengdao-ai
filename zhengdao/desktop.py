@@ -282,14 +282,15 @@ def main():
     parser.add_argument('--experimental-vision-base', type=Path)
     parser.add_argument('--experimental-vision-adapter', type=Path)
     args=parser.parse_args()
-    from .storage import data_root, configure_cache, describe
+    from .storage import resolve_layout, configure_cache, describe
     try:
-        args.personal_dir = data_root(explicit=args.personal_dir, models=args.models)
+        args.models,args.personal_dir = resolve_layout(models=args.models,personal=args.personal_dir)
         configure_cache()
+        storage_report=describe(args.personal_dir,args.models)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     import json
-    print('本地存储：',json.dumps(describe(args.personal_dir,args.models),ensure_ascii=False),flush=True)
+    print('本地存储：',json.dumps(storage_report,ensure_ascii=False),flush=True)
     if not args.personal_dir.is_relative_to(Path(__file__).resolve().parent.parent):
         print('学习数据使用已有或指定的外部目录，不自动迁移。',flush=True)
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):

@@ -285,13 +285,19 @@ def main(argv=None):
     parser.add_argument("--training-assets",action="store_true",help="额外下载 4B 原始视觉训练权重（约 8.89 GB，非编辑必需）")
     parser.add_argument("--raw-support",action="store_true",help="要求 RAW 解码组件检查成功，否则停止启动")
     parser.add_argument("--desktop",action="store_true",help="启动原生客户端（默认）")
+    parser.add_argument("--models",type=Path,help="模型目录（默认项目 models）")
+    parser.add_argument("--personal-dir",type=Path,help="学习数据目录（默认自动解析）")
     args,serve_args=parser.parse_known_args(argv)
+    from zhengdao.storage import resolve_layout
+    try:
+        models,data = resolve_layout(ROOT,models=args.models,personal=args.personal_dir)
+    except (ValueError,OSError) as exc:
+        parser.error(str(exc))
     print(f"正道的光 AI V{__version__}",flush=True)
     TOOLS.mkdir(exist_ok=True)
     (ROOT/"logs").mkdir(exist_ok=True)
     configure_storage()
-    models=ROOT/"models"
-    models.mkdir(exist_ok=True)
+    models.mkdir(parents=True,exist_ok=True)
     # Prevent concurrent writers during model/dependency preparation.
     with startup_lock(TOOLS/"startup.lock"):
         kind=backend()
@@ -312,7 +318,7 @@ def main(argv=None):
     run([PY,"-c","import tkinter; from PIL import ImageTk; print('Tk native client:', tkinter.TkVersion)"])
     env=os.environ.copy()
     env.update(HF_HUB_DISABLE_TELEMETRY="1",HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
-    run([PY,"-m","zhengdao.desktop",*serve_args],env=env)
+    run([PY,"-m","zhengdao.desktop","--models",str(models),"--personal-dir",str(data),*serve_args],env=env)
 
 class Tee:
     def __init__(self,stream,log):

@@ -94,7 +94,7 @@ class Jobs:
                 state = 'candidate_unverified' if all(m['status']=='candidate_unverified' for m in record['models'].values()) else 'invalid'
             except (OSError,ValueError,KeyError):
                 state = 'invalid'
-        elif (folder/'cancelled.json').is_file() and state != 'running':
+        elif (folder/'cancelled.json').is_file():
             state = 'cancelled'
         elif code is not None:
             state = 'failed'

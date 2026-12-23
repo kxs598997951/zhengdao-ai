@@ -471,3 +471,8 @@
 - 阶段12 P0-1：修复训练非资源异常的清理遗漏，保留原始异常；更新资源复测回归断言并验证清理执行。
 - 本轮真实执行：基线 dev.118 训练适配测试4通过1失败（探测次数预期2、实际3）；修复后 Linux /mnt/data/dev117_check 中 python -m unittest discover -s tests -v 共13通过0失败0跳过，含CPU小型线性层真实反向传播及权重更新、真实进程取消和锁互斥。修改源码blob 167a3366a23f2ff56d45937b3c84d3456055b67e、测试blob cbeb247b9083bdd2a95f9196c2b02aadd5be1d8d，远端一致后提交。
 - 仍未完成Windows/GPU实机、完整仓库回归、嵌套独立进程组及训练/评估取消集成验证。没有改变训练目标、权重或模型选择规则。main不变。
+
+## V0.1.8-dev.120
+- 阶段12 P0-1：POSIX 嵌套独立会话的后代进程清理；修正已取消训练在其他任务持有锁时被误报为运行中。增加真实子进程、训练/评估取消接口、资源锁、保留证据的定向集成测试。
+- 本轮实际执行 Linux /mnt/data/dev117_check 中 python -m unittest discover -s tests -v：15项通过，0失败/跳过（7.658秒）。测试使用模拟训练/评估工作负载，并非真实完整模型训练。修改及新增测试 blob 与执行文件哈希一致：process_tree 130c4cd975abcb414296c3a6b5b2291b85de60fa；learning_jobs ea48d230ab4983f8cef93709e6891f6376f97a21；test_nested_cleanup cfc05a4514d9a2669415b77e8e424123c073a992；test_job_cancellation_integration df040b7fd05d5b3c2ab4a44214e13ed22ba110a1。原 evaluation_jobs/native_actions 与远端一致。
+- 局部软件验证通过，不等同完整项目验收。Windows、GUI、真实GPU资源回收、完整仓库回归及已脱离父进程且未被跟踪的孤儿进程仍未验证。未改变训练目标、模型或用户数据，main不变。

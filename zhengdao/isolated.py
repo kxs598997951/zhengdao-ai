@@ -1,14 +1,20 @@
 """Run heavy model stages in a disposable local process, with disk-backed results."""
 import json
+import math
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
-def run_stage(module, request, arrays=None):
+def run_stage(module, request, arrays=None, *, timeout=None):
     import numpy as np
     from .xl_retry import StageError
+    if timeout is None:
+        timeout = float(os.environ.get('ZHENGDAO_STAGE_TIMEOUT', '3600'))
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('模型任务超时设置必须为正数')
     with tempfile.TemporaryDirectory(prefix='zhengdao-stage-') as temp:
         root = Path(temp)
         (root/'request.json').write_text(json.dumps(request, ensure_ascii=False), encoding='utf-8')
@@ -18,7 +24,9 @@ def run_stage(module, request, arrays=None):
             np.save(root/(name+'.npy'), array, allow_pickle=False)
         child = subprocess.Popen([sys.executable, '-m', module, str(root)])
         try:
-            code = child.wait()
+            code = child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise StageError(f'模型子进程超过 {timeout:g} 秒，已停止；请检查日志或调整超时设置。', resource=False) from exc
         finally:
             if child.poll() is None:
                 child.kill()

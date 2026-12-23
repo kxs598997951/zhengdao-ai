@@ -10,8 +10,17 @@ from .learning_corpus import files
 from .model_registry import atomic_json
 
 
-def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None, accumulation=4, resume=False):
-    corpus, models, vision_base, output = map(lambda p: Path(p).resolve(), (corpus, models, vision_base, output))
+def selected_models(mode):
+    modes = {'joint': ('vision', 'generation'), 'vision': ('vision',), 'generation': ('generation',)}
+    if mode not in modes:
+        raise ValueError('未知训练模式')
+    return modes[mode]
+
+
+def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_parent=None, generation_parent=None, accumulation=4, resume=False, mode='joint'):
+    selected = selected_models(mode)
+    corpus, models, output = map(lambda p: Path(p).resolve(), (corpus, models, output))
+    vision_base = Path(vision_base).resolve() if vision_base else None
     if (output.exists() and not resume) or corpus in output.parents or output in corpus.parents:
         raise ValueError('训练输出必须是独立的新目录')
     if type(epochs) is not int or not 1 <= epochs <= 100:
@@ -20,13 +29,13 @@ def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_pa
     if meta['files'] != files(corpus):
         raise ValueError('训练快照文件发生变化')
     side = meta['settings']['side']
-    if side not in (512, 768):
+    if 'generation' in selected and side not in (512, 768):
         raise ValueError('当前生成训练器不支持该分辨率，不自动降低')
-    if not (vision_base/'config.json').is_file() or not list(vision_base.glob('*.safetensors')):
+    if 'vision' in selected and (vision_base is None or not (vision_base/'config.json').is_file() or not list(vision_base.glob('*.safetensors'))):
         raise ValueError('缺少可训练视觉原始权重，GGUF不可用于此训练')
-    if not list((models/'sdxl'/'unet').glob('*.fp16.safetensors')):
+    if 'generation' in selected and not list((models/'sdxl'/'unet').glob('*.fp16.safetensors')):
         raise ValueError('缺少生成模型权重')
-    if not (corpus/'vision'/'dataset.jsonl').is_file() or not all(list((corpus/'generation'/s).glob('*/edit.json')) for s in ('train','holdout')):
+    if ('vision' in selected and not (corpus/'vision'/'dataset.jsonl').is_file()) or ('generation' in selected and not all(list((corpus/'generation'/s).glob('*/edit.json')) for s in ('train','holdout'))):
         raise ValueError('缺少视觉或生成训练/留出数据')
     v = [sys.executable,'-m','zhengdao.vision_learning','--base',str(vision_base),'--manifest',str(corpus/'vision'/'dataset.jsonl'),'--output',str(output/'vision'),'--epochs',str(epochs)]
     g = [sys.executable,'-m','zhengdao.train','--models',str(models),'--corpus',str(corpus/'generation'),'--output',str(output/'generation'),'--epochs',str(epochs),'--side',str(side)]
@@ -35,15 +44,19 @@ def commands(corpus, models, vision_base, output, epochs=1, nf4=False, vision_pa
     if nf4: v.append('--nf4')
     if vision_parent: v.extend(['--parent',str(Path(vision_parent).resolve())])
     if generation_parent: g.extend(['--parent',str(Path(generation_parent).resolve())])
-    return v,g
+    return tuple({'vision':v,'generation':g}[name] for name in selected)
 
 
 def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=False, **options):
-    v,g = commands(corpus,models,vision_base,output,resume=resume,**options)
+    selected = selected_models(options.get('mode','joint'))
+    cmds = commands(corpus,models,vision_base,output,resume=resume,**options)
     output=Path(output).resolve()
-    identity=dict(commands=[v,g],corpus=fingerprint(Path(corpus)/'manifest.json'),
-                  vision=tree_snapshot(vision_base),generation=tree_snapshot(Path(models)/'sdxl'),
-                  parents={k:tree_snapshot(options[k]) for k in ('vision_parent','generation_parent') if options.get(k)})
+    bases = {'vision':vision_base,'generation':Path(models)/'sdxl'}
+    identity=dict(commands=list(cmds),corpus=fingerprint(Path(corpus)/'manifest.json'),
+                  **{k:tree_snapshot(bases[k]) for k in selected},
+                  parents={k+'_parent':tree_snapshot(options[k+'_parent']) for k in selected if options.get(k+'_parent')})
+    if selected != ('vision','generation'):
+        identity['mode'] = options['mode']
     journal=output/'job.json'
     if resume:
         if json.loads(journal.read_text(encoding='utf-8'))!=identity:
@@ -60,8 +73,7 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
     def verify_inputs():
         commands(corpus,models,vision_base,output,resume=True,**options)
         if (fingerprint(Path(corpus)/'manifest.json')!=identity['corpus']
-                or tree_snapshot(vision_base)!=identity['vision']
-                or tree_snapshot(Path(models)/'sdxl')!=identity['generation']
+                or any(tree_snapshot(bases[k])!=identity[k] for k in selected)
                 or any(tree_snapshot(options[k])!=h for k,h in identity['parents'].items())):
             raise ValueError('训练期间任务输入已变化')
     def verify_candidate(name):
@@ -77,11 +89,11 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
         if record.get('job') != fingerprint(journal) or not isinstance(record.get('models'), dict):
             raise ValueError('候选发布记录与任务不匹配')
         published = record['models']
-        if set(published) not in (set(), {'vision'}, {'vision','generation'}):
+        if set(published) not in tuple(set(selected[:i]) for i in range(len(selected)+1)):
             raise ValueError('候选发布顺序无效')
     else:
         published = {}
-    for name in ('vision','generation'):
+    for name in selected:
         folder = output/name
         if name in published:
             verify_candidate(name)
@@ -89,7 +101,7 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
                 raise ValueError('恢复时候选权重或配置发生变化：'+name)
         elif folder.exists():
             raise ValueError('已有候选缺少发布记录，禁止自动继承：'+name)
-    for name,cmd in [('vision',v),('generation',g)]:
+    for name,cmd in zip(selected,cmds):
         verify_inputs()
         if not (output/name).exists():
             runner(cmd,check=True)
@@ -99,11 +111,11 @@ def run(corpus, models, vision_base, output, *, runner=subprocess.run, resume=Fa
             published[name] = tree_snapshot(output/name)
             atomic_json(receipt, dict(job=fingerprint(journal), models=published))
     # A later trainer must not invalidate an earlier candidate.
-    for name in ('vision','generation'):
+    for name in selected:
         verify_candidate(name)
         if tree_snapshot(output/name) != published[name]:
             raise ValueError('候选权重或配置在发布后发生变化：'+name)
-    return {'vision':str(output/'vision'),'generation':str(output/'generation'),'status':'candidate_unverified'}
+    return {**{name:str(output/name) for name in selected},'status':'candidate_unverified'}
 
 
 def prepare_and_run(database, corpus, models, vision_base, output, *, auditor=None,
@@ -116,5 +128,6 @@ def prepare_and_run(database, corpus, models, vision_base, output, *, auditor=No
     if side not in (512,768):
         raise ValueError('当前生成训练器不支持该分辨率')
     prepare(database,corpus,previous=previous,seed=seed,side=side,variants=variants,auditor=auditor)
-    load_dataset(Path(corpus)/'vision'/'dataset.jsonl')
+    if 'vision' in selected_models(options.get('mode','joint')):
+        load_dataset(Path(corpus)/'vision'/'dataset.jsonl')
     return run(corpus,models,vision_base,output,runner=runner,**options)

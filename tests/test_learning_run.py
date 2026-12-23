@@ -94,6 +94,22 @@ class Integration(unittest.TestCase):
             if cmd[2]=='zhengdao.train':
                 (self.o/'vision'/'adapter_config.json').write_text('{}')
         with self.assertRaisesRegex(ValueError,'发布后发生变化'): self.invoke(runner=mutate)
+    def test_generation_without_vision_weights(self):
+        import shutil
+        shutil.rmtree(self.v)
+        result=run(self.c,self.m,None,self.o,mode='generation',runner=self.runner)
+        self.assertEqual(self.calls,['zhengdao.train'])
+        self.assertNotIn('vision',result)
+        run(self.c,self.m,None,self.o,mode='generation',runner=self.runner,resume=True)
+        self.assertEqual(len(self.calls),1)
+
+    def test_vision_without_generation_weights(self):
+        import shutil
+        shutil.rmtree(self.m/'sdxl')
+        result=self.invoke(mode='vision',runner=self.runner)
+        self.assertEqual(self.calls,['zhengdao.vision_learning'])
+        self.assertNotIn('generation',result)
+
     def test_resolution(self):
         v,g=commands(self.c,self.m,self.v,self.o)
         self.assertEqual(g[g.index('--side')+1],'768'); self.assertEqual(v[v.index('--accumulation')+1],'4')

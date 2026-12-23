@@ -476,3 +476,7 @@
 - 阶段12 P0-1：POSIX 嵌套独立会话的后代进程清理；修正已取消训练在其他任务持有锁时被误报为运行中。增加真实子进程、训练/评估取消接口、资源锁、保留证据的定向集成测试。
 - 本轮实际执行 Linux /mnt/data/dev117_check 中 python -m unittest discover -s tests -v：15项通过，0失败/跳过（7.658秒）。测试使用模拟训练/评估工作负载，并非真实完整模型训练。修改及新增测试 blob 与执行文件哈希一致：process_tree 130c4cd975abcb414296c3a6b5b2291b85de60fa；learning_jobs ea48d230ab4983f8cef93709e6891f6376f97a21；test_nested_cleanup cfc05a4514d9a2669415b77e8e424123c073a992；test_job_cancellation_integration df040b7fd05d5b3c2ab4a44214e13ed22ba110a1。原 evaluation_jobs/native_actions 与远端一致。
 - 局部软件验证通过，不等同完整项目验收。Windows、GUI、真实GPU资源回收、完整仓库回归及已脱离父进程且未被跟踪的孤儿进程仍未验证。未改变训练目标、模型或用户数据，main不变。
+
+## V0.1.8-dev.121
+- 阶段12 P0-2 首次增量：底层训练入口支持 vision/generation/joint，单模型只校验并快照所选基础权重及父适配器，保持旧 joint 日志兼容，单模型独立发布与恢复。
+- 新增两项测试源码，尚未实际执行；客户端入口、语料构建解耦、单模型评估与联合任务失败隔离仍未完成。没有修改训练目标或自动激活候选。main 不变。

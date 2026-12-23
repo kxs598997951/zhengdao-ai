@@ -4,6 +4,8 @@ import numpy as np
 
 
 def refine(rgb, proposal, predictor):
+    if callable(getattr(predictor, 'refine_mask', None)):
+        return predictor.refine_mask(rgb, proposal)
     if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError('需要 RGB 原图')
     if proposal.dtype != np.bool_ or proposal.shape != rgb.shape[:2] or not proposal.any():

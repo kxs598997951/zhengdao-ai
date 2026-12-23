@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import zipfile
 
 ROOT=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"scripts"))
 from download_progress import (Progress, amount, open_url, sources, RouteHealth,
                                ModelScopeCatalog, PreparationIncomplete)
@@ -449,6 +450,11 @@ def prepare(models,quality=True,training=False,offline=False,profile=None):
     if not training:
         print("本次只准备编辑所需资源，不下载原始训练权重。",flush=True)
     prepare_group(models,weights_for(models,quality,False,offline,profile=profile),"推理模型",offline,queue=queue)
+    from zhengdao import sam_assets
+    prepare_group(models, [[sam_assets.GROUP,sam_assets.REPO,sam_assets.REV,sam_assets.WEIGHT,
+                           sam_assets.WEIGHT_SIZE,sam_assets.WEIGHT_SHA]],
+                  "SAM2.1 精细分割",offline,queue=queue)
+    queue.task("sam2.1-tiny/固定配置",lambda:sam_assets.prepare_configs(models/sam_assets.GROUP,offline))
     print("\n[本地视觉运行时]",flush=True)
     queue.task("runtime/llama.cpp",lambda:install_runtime(models,offline,health=queue.health))
     if training:

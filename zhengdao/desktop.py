@@ -311,7 +311,8 @@ def main():
     if bool(args.experimental_vision_base) != bool(args.experimental_vision_adapter):
         parser.error('候选视觉模型必须同时指定基础权重与适配器。')
     override = (args.experimental_vision_base, args.experimental_vision_adapter) if args.experimental_vision_adapter else None
-    predictor = None
+    from .sam_auto import AutoSAM2
+    predictor = AutoSAM2(args.models)
     if args.experimental_sam2:
         from .sam_runtime import LocalSAM2
         predictor = LocalSAM2(args.experimental_sam2, args.sam2_config, args.sam2_device)

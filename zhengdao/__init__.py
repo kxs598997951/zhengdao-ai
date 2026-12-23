@@ -1,3 +1,3 @@
 """Shared version for the native application."""
 
-__version__ = "0.1.8-dev.130"
+__version__ = "0.1.8-dev.131"

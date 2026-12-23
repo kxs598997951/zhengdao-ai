@@ -513,3 +513,7 @@
 
 ### dev.129
 - Desktop restore original: retain only original thumbnail and dimensions; discard pending result, reset mask and edit state; preserve instruction and saved files. Runtime tests not executed.
+
+
+### dev.130
+- Qwen3-VL 开放词汇目标语义依据、范围和保护内容独立分析；全景粗定位后对有效增益的局部原始像素重新定位并映射回原图，复核全景及局部，拒绝不可靠定位。启用 GGUF 和 PEFT 编辑路径；不引入固定物体类别。6 项模拟视觉输出的软件测试在云端实际通过；真实模型定位精度、实机资源占用及全仓库回归未验证。SAM2 默认启用与资源隔离为后续任务。

@@ -29,6 +29,7 @@ def conversation(payload):
 
 
 class CandidateVision:
+    semantic_grounding = True
     def __init__(self, base, adapter):
         from .vision_validation import base_snapshot, verify_candidate, adapter_snapshot
         self.base, self.adapter = Path(base), Path(adapter)

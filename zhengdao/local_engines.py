@@ -155,6 +155,7 @@ def decode_plan(raw):
 class ManagedVision:
     """Starts a bundled localhost llama.cpp worker on request and then releases its RAM."""
     structured_polygons = True
+    semantic_grounding = True
 
     def __init__(self,binary,model,mmproj,threads=4):
         self.binary=Path(binary).resolve(strict=True);self.model=Path(model).resolve(strict=True)

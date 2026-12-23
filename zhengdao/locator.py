@@ -55,6 +55,9 @@ def _proposal(frame, plan, predictor):
 
 
 def locate(worker, frame, instruction, predictor=None, *, retry_notify=None):
+    if getattr(worker, "semantic_grounding", False) is True:
+        from .grounding import grounded_locate
+        return grounded_locate(worker, frame, instruction, predictor, retry_notify=retry_notify)
     from .quality import run_task, thumbnail, marked
     preview = thumbnail(frame.rgb)
     original = ("原图", preview)
